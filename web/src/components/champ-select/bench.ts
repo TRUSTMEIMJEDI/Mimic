@@ -2,6 +2,7 @@ import Vue from "vue";
 import { Component, Prop } from "vue-property-decorator";
 import { ChampSelectState, default as ChampSelect } from "./champ-select";
 import Root from "../root/root";
+import { championSplashUrls } from "@/constants";
 
 @Component
 export default class Bench extends Vue {
@@ -30,7 +31,7 @@ export default class Bench extends Vue {
         const champ = this.$parent.championDetails[id];
         if (!champ) return "background-color: transparent;";
 
-        return "background-image: url(https://ddragon.leagueoflegends.com/cdn/img/champion/splash/" + champ.id + "_0.jpg);";
+        return "background-image: " + championSplashUrls(champ, 0) + ";";
     }
 
     /**

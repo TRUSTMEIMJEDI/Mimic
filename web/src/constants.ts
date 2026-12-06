@@ -16,6 +16,52 @@ export async function loadDdragon(): Promise<string> {
     });
 }
 
+/**
+ * Minimal champion entry shape used across the app. Entries from ddragon's
+ * champion.json match this; entries for champions that are not (yet) in
+ * ddragon are synthesized from CommunityDragon and marked `fromCDragon`.
+ */
+export interface ChampionDetails {
+    id: string; // alias, e.g. "MonkeyKing"
+    key: string; // numeric id as string, e.g. "62"
+    name: string;
+    fromCDragon?: boolean;
+}
+
+/**
+ * Loads the champion summary from CommunityDragon. This mirrors the data the
+ * League client itself uses, so it contains newly released champions before
+ * ddragon is updated.
+ */
+export function loadCDragonChampions(): Promise<{ id: number, name: string, alias: string }[]> {
+    return new Promise((resolve, reject) => {
+        const req = new XMLHttpRequest();
+        req.onreadystatechange = () => {
+            if (req.readyState !== 4) return;
+            if (req.status !== 200 || !req.responseText) return reject();
+            resolve(JSON.parse(req.responseText));
+        };
+        req.open("GET", "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-summary.json", true);
+        req.send();
+    });
+}
+
+/**
+ * @returns the square icon url for the specified champion
+ */
+export function championIconUrl(champ: ChampionDetails, ddragonVersion: string): string {
+    if (champ.fromCDragon || !ddragonVersion) return `https://cdn.communitydragon.org/latest/champion/${champ.key}/square`;
+    return `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/champion/${champ.id}.png`;
+}
+
+/**
+ * @returns a CSS url list for the splash of the specified champion skin (skin number = skinId % 1000).
+ * CommunityDragon is tried first since it has new champions/skins earliest, ddragon is the fallback.
+ */
+export function championSplashUrls(champ: ChampionDetails, skinNum: number): string {
+    return `url(https://cdn.communitydragon.org/latest/champion/${champ.key}/splash-art/centered/skin/${skinNum}), url(https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champ.id}_${skinNum}.jpg)`;
+}
+
 export const POSITION_NAMES: { [key: string]: string } = {
     TOP: "Top",
     JUNGLE: "Jungle",

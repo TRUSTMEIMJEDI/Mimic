@@ -1,7 +1,7 @@
 import Vue from "vue";
 import Root, { Result } from "../root/root";
 import { Component } from "vue-property-decorator";
-import { loadDdragon, mapBackground, Role } from "@/constants";
+import { ChampionDetails, loadCDragonChampions, loadDdragon, mapBackground, Role } from "@/constants";
 
 import Timer from "./timer.vue";
 import Members from "./members.vue";
@@ -135,7 +135,7 @@ export default class ChampSelect extends Vue {
     pickingSkin = false;
 
     // These two are used to map summoner/champion id -> data.
-    championDetails: { [id: number]: { id: string, key: string, name: string } } = {};
+    championDetails: { [id: number]: ChampionDetails } = {};
     summonerSpellDetails: { [id: number]: { id: string, key: string, name: string } } = {};
 
     // Information for the summoner spell overlay.
@@ -157,6 +157,19 @@ export default class ChampSelect extends Vue {
             const details: any = {};
             Object.keys(map.data).forEach(x => details[+map.data[x].key] = map.data[x]);
             this.championDetails = details;
+
+            // ddragon often lags behind new champion releases. Fill in any champions
+            // that the client knows about but ddragon doesn't from CommunityDragon.
+            loadCDragonChampions().then(summary => {
+                const merged: any = Object.assign({}, this.championDetails);
+                let added = false;
+                for (const champ of summary) {
+                    if (champ.id <= 0 || merged[champ.id]) continue;
+                    merged[champ.id] = { id: champ.alias, key: "" + champ.id, name: champ.name, fromCDragon: true };
+                    added = true;
+                }
+                if (added) this.championDetails = merged;
+            }).catch(() => { /* ddragon data is still usable */ });
         });
 
         this.loadStatic("summoner.json").then(map => {

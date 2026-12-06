@@ -2,6 +2,7 @@ import Vue from "vue";
 import { Component, Prop } from "vue-property-decorator";
 import { ChampSelectState, default as ChampSelect, SkinItem } from "./champ-select";
 import Root from "../root/root";
+import { championSplashUrls } from "@/constants";
 
 @Component
 export default class SkinPicker extends Vue {
@@ -48,6 +49,6 @@ export default class SkinPicker extends Vue {
         const champ = this.$parent.championDetails[skin.championId];
         if (!champ) return "";
 
-        return `background-image: url(https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champ.id}_${skin.id % 1000}.jpg);`;
+        return `background-image: ${championSplashUrls(champ, skin.id % 1000)};`;
     }
 }
