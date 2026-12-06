@@ -25,7 +25,7 @@
                     <highlightable><i @click="leaveLobby()" class="ion-android-close"></i></highlightable>
                 </div>
 
-                <transition-group enter-active-class="slideInLeft" leave-active-class="slideOutRight">
+                <transition-group tag="span" enter-active-class="slideInLeft" leave-active-class="slideOutRight">
                     <lobby-member
                             v-for="member in lobbyMembers"
                             :key="member.summonerId"

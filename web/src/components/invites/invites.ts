@@ -1,6 +1,5 @@
-import Vue from "vue";
-import Root from "../root/root";
-import { Component } from "vue-property-decorator";
+import { defineComponent } from "vue";
+import { rootOf, type RootApi } from "../root/root-api";
 
 interface Invite {
     invitationId: string;
@@ -13,15 +12,16 @@ interface Invite {
     state: "Pending" | "Declined";
 }
 
-@Component
-export default class Invites extends Vue {
-    $root: Root;
-
-    invites: Invite[] = [];
+export default defineComponent({
+    data() {
+        return {
+            invites: [] as Invite[]
+        };
+    },
 
     mounted() {
         const handleInvitationUpdate = async () => {
-            const result = await this.$root.request("/lol-lobby/v2/received-invitations");
+            const result = await this.root.request("/lol-lobby/v2/received-invitations");
 
             if (result.status !== 200) {
                 this.invites = [];
@@ -31,58 +31,65 @@ export default class Invites extends Vue {
             // Load and queue summoner info.
             const newInvites: Invite[] = result.content;
             for (const invite of newInvites) {
-                invite.fromSummoner = (await this.$root.request("/lol-summoner/v1/summoners/" + invite.fromSummonerId)).content;
+                invite.fromSummoner = (await this.root.request("/lol-summoner/v1/summoners/" + invite.fromSummonerId)).content;
 
-                const queueInfo = await this.$root.request("/lol-game-queues/v1/queues/" + invite.gameConfig.queueId);
+                const queueInfo = await this.root.request("/lol-game-queues/v1/queues/" + invite.gameConfig.queueId);
                 invite.queueName = queueInfo.content.description;
 
-                const mapInfo = await this.$root.request("/lol-maps/v1/map/" + invite.gameConfig.mapId);
+                const mapInfo = await this.root.request("/lol-maps/v1/map/" + invite.gameConfig.mapId);
                 invite.mapName = mapInfo.content.name;
             }
-
 
             this.invites = newInvites;
         };
 
         // Start observing invitation changes.
-        this.$root.observe("/lol-lobby/v2/received-invitations", handleInvitationUpdate);
+        this.root.observe("/lol-lobby/v2/received-invitations", handleInvitationUpdate);
 
         // Check for initial pending invites.
         handleInvitationUpdate();
-    }
+    },
 
-    /**
-     * @returns only the pending invites (the ones that can be accepted)
-     */
-    get pendingInvites(): Invite[] {
-        return this.invites.filter(x => x.state === "Pending");
-    }
+    computed: {
+        root(): RootApi {
+            return rootOf(this);
+        },
 
-    /**
-     * Accepts the specified invite.
-     */
-    acceptInvite(invite: Invite) {
-        this.$root.request("/lol-lobby/v2/received-invitations/" + invite.invitationId + "/accept", "POST");
-    }
+        /**
+         * @returns only the pending invites (the ones that can be accepted)
+         */
+        pendingInvites(): Invite[] {
+            return this.invites.filter(x => x.state === "Pending");
+        }
+    },
 
-    /**
-     * Declines the specified invite.
-     */
-    declineInvite(invite: Invite) {
-        this.$root.request("/lol-lobby/v2/received-invitations/" + invite.invitationId + "/decline", "POST");
-    }
+    methods: {
+        /**
+         * Accepts the specified invite.
+         */
+        acceptInvite(invite: Invite) {
+            this.root.request("/lol-lobby/v2/received-invitations/" + invite.invitationId + "/accept", "POST");
+        },
 
-    /**
-     * @returns details of the invite, showing the gamemode and map.
-     */
-    getInviteDetails(invite: Invite): string {
-        return (invite.queueName || "Unknown Queue") + " - " + (invite.mapName || "Unknown Map");
-    }
+        /**
+         * Declines the specified invite.
+         */
+        declineInvite(invite: Invite) {
+            this.root.request("/lol-lobby/v2/received-invitations/" + invite.invitationId + "/decline", "POST");
+        },
 
-    /**
-     * @returns the path to the summoner icon for the inviter
-     */
-    getSummonerIcon(invite: Invite): string {
-        return `https://ddragon.leagueoflegends.com/cdn/${this.$root.ddragonVersion}/img/profileicon/${invite.fromSummoner.profileIconId}.png`;
+        /**
+         * @returns details of the invite, showing the gamemode and map.
+         */
+        getInviteDetails(invite: Invite): string {
+            return (invite.queueName || "Unknown Queue") + " - " + (invite.mapName || "Unknown Map");
+        },
+
+        /**
+         * @returns the path to the icon for the inviter
+         */
+        getSummonerIcon(invite: Invite): string {
+            return `https://ddragon.leagueoflegends.com/cdn/${this.root.ddragonVersion}/img/profileicon/${invite.fromSummoner.profileIconId}.png`;
+        }
     }
-}
+});

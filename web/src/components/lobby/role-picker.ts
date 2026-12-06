@@ -1,80 +1,81 @@
-import Vue from "vue";
-import Root from "../root/root";
-import { Component, Prop } from "vue-property-decorator";
-import { Role, roleImage as constantsRoleImage } from "../../constants";
+import { defineComponent, type PropType } from "vue";
+import { type Role, roleImage } from "../../constants";
 
 /**
  * Simple role picker. Pressing the X emits the 'selected' event with the same roles.
  */
-@Component
-export default class RolePicker extends Vue {
-    $root: Root;
+export default defineComponent({
+    props: {
+        // If the picker should be shown.
+        show: { type: Boolean, default: false },
 
-    // If the picker should be shown.
-    @Prop()
-    show: boolean;
+        // If the user is selecting the first role.
+        selectingFirst: { type: Boolean, default: false },
 
-    // If the user is selecting the first role.
-    @Prop()
-    selectingFirst: boolean;
+        // What the current first role is.
+        firstRole: { type: String as PropType<Role>, required: true },
 
-    // What the current first role is.
-    @Prop()
-    firstRole: Role;
+        // What the current second role is.
+        secondRole: { type: String as PropType<Role>, required: true }
+    },
 
-    // What the current second role is.
-    @Prop()
-    secondRole: Role;
+    emits: ["selected"],
 
-    ROLES = [{
-        name: "Top",
-        key: "TOP"
-    }, {
-        name: "Jungle",
-        key: "JUNGLE"
-    }, {
-        name: "Mid",
-        key: "MIDDLE"
-    }, {
-        name: "Bot",
-        key: "BOTTOM"
-    }, {
-        name: "Support",
-        key: "UTILITY"
-    }, {
-        name: "Fill",
-        key: "FILL"
-    }];
+    data() {
+        return {
+            ROLES: [{
+                name: "Top",
+                key: "TOP"
+            }, {
+                name: "Jungle",
+                key: "JUNGLE"
+            }, {
+                name: "Mid",
+                key: "MIDDLE"
+            }, {
+                name: "Bot",
+                key: "BOTTOM"
+            }, {
+                name: "Support",
+                key: "UTILITY"
+            }, {
+                name: "Fill",
+                key: "FILL"
+            }] as { name: string, key: Role }[]
+        };
+    },
 
-    /**
-     * Closes the modal. Simply emits the 'selected' event with the old roles.
-     */
-    close() {
-        this.$emit("selected", { firstPreference: this.firstRole, secondPreference: this.secondRole });
+    methods: {
+        /**
+         * Closes the modal. Simply emits the 'selected' event with the old roles.
+         */
+        close() {
+            this.$emit("selected", { firstPreference: this.firstRole, secondPreference: this.secondRole });
+        },
+
+        /**
+         * Computes the new roles and notifies the parent of them.
+         */
+        select(newRole: Role) {
+            const roles = { firstPreference: this.firstRole, secondPreference: this.secondRole };
+            if (this.selectingFirst && newRole === roles.secondPreference) {
+                roles.secondPreference = roles.firstPreference;
+                roles.firstPreference = newRole;
+            } else if (newRole === roles.firstPreference) {
+                roles.secondPreference = "UNSELECTED";
+            } else if (this.selectingFirst) {
+                roles.firstPreference = newRole;
+                if (newRole === "FILL") roles.secondPreference = "UNSELECTED";
+            } else {
+                roles.secondPreference = newRole;
+            }
+
+            this.$emit("selected", roles);
+        },
+
+        /**
+         * @returns the role image for the specified role
+         */
+        roleImage
     }
-
-    /**
-     * Computes the new roles and notifies the parent of them.
-     */
-    select(newRole: Role) {
-        const roles = { firstPreference: this.firstRole, secondPreference: this.secondRole };
-        if (this.selectingFirst && newRole === roles.secondPreference) {
-            roles.secondPreference = roles.firstPreference;
-            roles.firstPreference = newRole;
-        } else if (newRole === roles.firstPreference) {
-            roles.secondPreference = "UNSELECTED";
-        } else if (this.selectingFirst) {
-            roles.firstPreference = newRole;
-            if (newRole === "FILL") roles.secondPreference = "UNSELECTED";
-        } else {
-            roles.secondPreference = newRole;
-        }
-
-        this.$emit("selected", roles);
-    }
-
-    /**
-     * @returns the role image for the specified role
-     */
-    roleImage = constantsRoleImage;
-}
+});

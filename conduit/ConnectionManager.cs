@@ -2,7 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using System.Net.Http;
-using WebSocketSharp;
+
 using System.Text;
 
 namespace Conduit
@@ -67,7 +67,7 @@ namespace Conduit
 
                 // Ensure that our token is still valid...
                 bool valid = false; // in case first startup and hub token is empty
-                if (!Persistence.GetHubToken().IsNullOrEmpty())
+                if (!string.IsNullOrEmpty(Persistence.GetHubToken()))
                 {
                     DebugLogger.Global.WriteMessage("Requesting hub token..");
                     var response = await httpClient.GetStringAsync(Program.HUB + "/check?token=" + Persistence.GetHubToken());

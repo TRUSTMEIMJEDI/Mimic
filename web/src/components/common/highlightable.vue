@@ -5,12 +5,9 @@
 </template>
 
 <script lang="ts">
-    import Vue from "vue";
-    import { Component } from "vue-property-decorator";
+    import { defineComponent } from "vue";
 
-    @Component
-    export default class Hightlightable extends Vue {
-    }
+    export default defineComponent({});
 </script>
 
 <style lang="stylus" scoped>

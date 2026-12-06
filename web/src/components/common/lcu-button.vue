@@ -6,22 +6,21 @@
 </template>
 
 <script lang="ts">
-    import Vue from "vue";
-    import { Component, Prop } from "vue-property-decorator";
+    import { defineComponent, type PropType } from "vue";
 
     export type ButtonType = "normal" | "confirm" | "deny";
 
-    @Component
-    export default class LCUButton extends Vue {
-        @Prop({ default: false })
-        disabled: boolean;
+    export default defineComponent({
+        props: {
+            disabled: { type: Boolean, default: false },
+            className: { type: String, default: "" },
+            type: { type: String as PropType<ButtonType | string>, default: "normal" }
+        },
 
-        @Prop({ default: "" })
-        className: string;
-
-        @Prop({ default: "normal" })
-        type: ButtonType;
-    }
+        // Declaring the event stops Vue 3 from also attaching the parent's @click to the native button,
+        // which would otherwise fire the handler twice (and also while disabled).
+        emits: ["click"]
+    });
 </script>
 
 <style lang="stylus" scoped>

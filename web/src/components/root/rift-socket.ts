@@ -1,5 +1,5 @@
+import { markRaw, reactive } from "vue";
 import { getDeviceDescription, getDeviceID } from "@/util/device";
-import { default as NodeRSAType } from "node-rsa";
 
 /**
  * WebSocket-esque class that handles messaging with Conduit through rift.
@@ -8,18 +8,27 @@ export default class RiftSocket {
     private socket: WebSocket;
 
     // Params from the normal websocket.
-    public onopen: () => void;
-    public onmessage: (msg: MessageEvent) => void;
-    public onclose: () => void;
-    public readyState = WebSocket.CONNECTING;
+    public onopen: () => void = () => {};
+    public onmessage: ((msg: MessageEvent) => void) | null = null;
+    public onclose: (() => void) | null = null;
+    public readyState: number = WebSocket.CONNECTING;
 
-    // State for UI
-    public state = RiftSocketState.CONNECTING;
+    // State for UI. This is kept in a separate reactive object (instead of making the whole socket
+    // reactive) because the socket callbacks below update it through the raw `this`, which Vue 3's
+    // proxy-based reactivity would otherwise not notice.
+    private readonly status = reactive({ state: RiftSocketState.CONNECTING });
+
+    public get state(): RiftSocketState {
+        return this.status.state;
+    }
 
     private key: CryptoKey | null = null;
     private encrypted = false;
 
     constructor(private code: string) {
+        // Never wrap the socket itself in a reactive proxy. It holds native objects (WebSocket, CryptoKey).
+        markRaw(this);
+
         this.socket = new WebSocket("wss://rift.mimic.lol/mobile?code=" + code);
         this.socket.onopen = this.handleOpen;
         this.socket.onmessage = this.handleMessage;
@@ -35,7 +44,7 @@ export default class RiftSocket {
         window.crypto.getRandomValues(iv);
 
         // Encrypt using AES-CBC.
-        const encryptedBuffer = await (window.crypto.subtle || window.crypto.webkitSubtle).encrypt({
+        const encryptedBuffer = await window.crypto.subtle.encrypt({
             name: "AES-CBC",
             iv
         }, this.key!, stringToBuffer(contents));
@@ -65,11 +74,11 @@ export default class RiftSocket {
 
                 // If we don't have a public key, show an error.
                 if (!pubkey) {
-                    this.state = RiftSocketState.FAILED_NO_DESKTOP;
+                    this.status.state = RiftSocketState.FAILED_NO_DESKTOP;
                     return;
                 }
 
-                this.state = RiftSocketState.HANDSHAKING;
+                this.status.state = RiftSocketState.HANDSHAKING;
                 this.sendIdentity(pubkey);
             } else if (op === RiftOpcode.RECEIVE) {
                 this.handleMobileMessage(data[0]);
@@ -82,9 +91,9 @@ export default class RiftSocket {
     /**
      * Handles the closing of the socket.
      */
-    private handleClose = (ev: CloseEvent) => {
+    private handleClose = () => {
         this.readyState = WebSocket.CLOSED;
-        this.state = RiftSocketState.DISCONNECTED;
+        this.status.state = RiftSocketState.DISCONNECTED;
 
         // Notify the wrapper.
         if (this.onclose !== null) this.onclose();
@@ -100,15 +109,17 @@ export default class RiftSocket {
         window.crypto.getRandomValues(secret);
 
         // Generate a WebCrypto key.
-        this.key = await (window.crypto.subtle || window.crypto.webkitSubtle).importKey("raw", secret.buffer, <any>{
+        this.key = await window.crypto.subtle.importKey("raw", secret.buffer, {
             name: "AES-CBC"
         }, false, ["encrypt", "decrypt"]);
 
-        // node-rsa is particularly big and we only need it here, so extract it into its own chunk
-        // however, do prefetch it so that it'll be available as quickly as possible
-        const NodeRSA: typeof NodeRSAType = <any>await import(/* webpackPrefetch: true */ /* webpackChunkName: "node-rsa" */ "node-rsa").then(x => x.default);
-        const rsa = new NodeRSA();
-        rsa.importKey(pubkey, "pkcs8-public-pem");
+        // Conduit sends its RSA public key as base64 DER (SubjectPublicKeyInfo), optionally PEM-wrapped,
+        // and decrypts with RSA-OAEP using SHA-1. WebCrypto supports this natively.
+        const der = stringToBuffer(atob(pubkey.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")));
+        const rsaKey = await window.crypto.subtle.importKey("spki", der, {
+            name: "RSA-OAEP",
+            hash: "SHA-1"
+        }, false, ["encrypt"]);
 
         // Create our identification payload with the chosen secret and info on the device.
         const { device, browser } = getDeviceDescription();
@@ -118,10 +129,12 @@ export default class RiftSocket {
             device, browser
         });
 
+        const encryptedIdentity = await window.crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaKey, new TextEncoder().encode(identify));
+
         // Send the handshake to Conduit.
         this.socket.send(JSON.stringify([
             RiftOpcode.SEND,
-            [MobileOpcode.SECRET, rsa.encrypt(identify, "base64", "utf8")]
+            [MobileOpcode.SECRET, bufferToBase64(encryptedIdentity)]
         ]));
     }
 
@@ -134,7 +147,7 @@ export default class RiftSocket {
             const [iv, encrypted] = parts.split(":");
 
             // Decrypt incoming message.
-            const decrypted = await (window.crypto.subtle || window.crypto.webkitSubtle).decrypt({
+            const decrypted = await window.crypto.subtle.decrypt({
                 name: "AES-CBC",
                 iv: stringToBuffer(atob(iv))
             }, this.key!, stringToBuffer(atob(encrypted)));
@@ -155,7 +168,7 @@ export default class RiftSocket {
             const succeeded = parts[1];
 
             if (!succeeded) {
-                this.state = RiftSocketState.FAILED_DESKTOP_DENY;
+                this.status.state = RiftSocketState.FAILED_DESKTOP_DENY;
                 this.key = null;
 
                 // Notify the wrapper.
@@ -165,7 +178,7 @@ export default class RiftSocket {
             // Handshake is done, we're "open" now.
             this.encrypted = true;
             this.readyState = WebSocket.OPEN;
-            this.state = RiftSocketState.CONNECTED;
+            this.status.state = RiftSocketState.CONNECTED;
             this.onopen();
         }
     }
@@ -176,7 +189,7 @@ function bufferToBase64(buf: ArrayBuffer) {
     return btoa(String.fromCharCode(...Array.from(new Uint8Array(buf))));
 }
 
-// Helper to convert the specified string into an ArrayBuffer.
+// Helper to convert the specified (binary) string into an ArrayBuffer.
 function stringToBuffer(str: string) {
     const arr = new Uint8Array(str.length);
     for (let i = 0; i < arr.length; i++) arr[i] = str.charCodeAt(i);
@@ -184,7 +197,7 @@ function stringToBuffer(str: string) {
     return arr.buffer;
 }
 
-export const enum RiftSocketState {
+export enum RiftSocketState {
     // Connecting to Hub socket/requesting public key
     CONNECTING,
 
@@ -204,7 +217,7 @@ export const enum RiftSocketState {
     DISCONNECTED
 }
 
-const enum RiftOpcode {
+enum RiftOpcode {
     // Request Rift for pubkey.
     CONNECT = 4,
 
@@ -218,7 +231,7 @@ const enum RiftOpcode {
     RECEIVE = 8
 }
 
-export const enum MobileOpcode {
+export enum MobileOpcode {
     // Mobile -> Conduit, sends encrypted shared secret.
     SECRET = 1,
 
@@ -247,9 +260,3 @@ export const enum MobileOpcode {
     UPDATE = 9
 }
 
-declare global {
-    interface Crypto {
-        readonly subtle: SubtleCrypto;
-        readonly webkitSubtle?: SubtleCrypto; // iOS 8 - 10.
-    }
-}

@@ -1,7 +1,7 @@
 <template>
     <!-- To animate the "appearing" of the queue indicator, we always show the queue but give it a height of 0 when not in queue. -->
     <div class="queue" :class="shouldShow ? '' : 'hidden'">
-        <div v-if="shouldShow" class="left">
+        <div v-if="shouldShow && state" class="left">
             <i class="ion-android-search"></i>
             <div class="text">
                 <span class="time">{{ formatSeconds(state.timeInQueue) }}</span>

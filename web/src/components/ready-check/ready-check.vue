@@ -1,7 +1,7 @@
 <template>
     <div class="ready-check" v-show="shouldShow">
         <transition enter-active-class="zoomIn" leave-active-class="zoomOut">
-            <div class="ready-prompt" v-if="shouldShow">
+            <div class="ready-prompt" v-if="shouldShow && state">
                 <div class="progress-bar">
                     <div class="progress" :style="progressWidth" :class="{ 'accepted': state.playerResponse === 'Accepted', 'declined': state.playerResponse === 'Declined' }"></div>
                 </div>

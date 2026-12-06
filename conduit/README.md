@@ -4,7 +4,11 @@ Client-side C# Windows application that handles the connection between the LCU a
 
 ## Development
 
-Simply opening the `MimicConduit.sln` file in [Visual Studio](https://www.visualstudio.com) should install all dependencies via NuGet and be ready to go. Packaging for release is as simple as choosing the release target and building, since Fody.Costura will automatically include the required .dlls in the resulting exe.
+Conduit targets .NET 10. All you need is the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`winget install Microsoft.DotNet.SDK.10`); Visual Studio is optional. It can be edited in Visual Studio, JetBrains Rider or VS Code with the C# Dev Kit extension.
+
+- `dotnet build` builds the app into `bin/Debug/net10.0-windows/win-x64/`.
+- `dotnet run` builds and starts it.
+- `dotnet publish -c Release` produces a single, self-contained `bin/Release/net10.0-windows/win-x64/publish/Conduit.exe` that runs on any 64-bit Windows 10/11 machine without installing .NET. To get a much smaller exe that instead requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) to be installed, use `dotnet publish -c Release -p:SelfContained=false`.
 
 ## License
 

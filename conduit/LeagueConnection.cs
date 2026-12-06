@@ -1,12 +1,9 @@
 ﻿using System;
 using System.Diagnostics;
-using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Security.Authentication;
 using System.Text;
 using System.Threading.Tasks;
-using WebSocketSharp;
 
 namespace Conduit
 {
@@ -19,7 +16,7 @@ namespace Conduit
     {
         private static HttpClient HTTP_CLIENT;
 
-        private WebSocket socketConnection;
+        private WebSocketConnection socketConnection;
         private Tuple<Process, string, string> processInfo;
         private bool connected;
 
@@ -38,23 +35,11 @@ namespace Conduit
          */
         public LeagueConnection()
         {
-            try
+            // The League client uses a self-signed certificate on localhost.
+            HTTP_CLIENT = new HttpClient(new HttpClientHandler()
             {
-                HTTP_CLIENT = new HttpClient(new HttpClientHandler()
-                {
-                    SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls11 | SslProtocols.Tls,
-                    ServerCertificateCustomValidationCallback = (a, b, c, d) => true
-                });
-            }
-            catch
-            {
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
-
-                HTTP_CLIENT = new HttpClient(new HttpClientHandler()
-                {
-                    ServerCertificateCustomValidationCallback = (a, b, c, d) => true
-                });
-            }
+                ServerCertificateCustomValidationCallback = (a, b, c, d) => true
+            });
 
             // Run after a slight delay.
             Task.Delay(2000).ContinueWith(e => TryConnectOrRetry());
@@ -88,11 +73,10 @@ namespace Conduit
                 HTTP_CLIENT.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(byteArray));
 
                 // Connect to our websocket.
-                socketConnection = new WebSocket("wss://127.0.0.1:" + status.Item3 + "/", "wamp");
-                socketConnection.SetCredentials("riot", status.Item2, true);
+                socketConnection = new WebSocketConnection("wss://127.0.0.1:" + status.Item3 + "/", "wamp");
+                socketConnection.SetBasicAuth("riot", status.Item2);
 
-                socketConnection.SslConfiguration.EnabledSslProtocols = SslProtocols.Tls12;
-                socketConnection.SslConfiguration.ServerCertificateValidationCallback = (a, b, c, d) => true;
+                socketConnection.AcceptAnyCertificate();
                 socketConnection.OnMessage += HandleMessage;
                 socketConnection.OnClose += HandleDisconnect;
                 socketConnection.Connect();
@@ -129,7 +113,7 @@ namespace Conduit
         /**
          * Called when our websocket connection is closed. Responsible for updating internal state.
          */
-        private void HandleDisconnect(object sender, CloseEventArgs args)
+        private void HandleDisconnect()
         {
             // Update internal state.
             processInfo = null;
@@ -145,11 +129,9 @@ namespace Conduit
         /**
          * Called when we receive a websocket message. Responsible for invoking event handlers.
          */
-        private void HandleMessage(object sender, MessageEventArgs args)
+        private void HandleMessage(string data)
         {
-            // Abort if we get an invalid payload.
-            if (!args.IsText) return;
-            var payload = SimpleJson.DeserializeObject<JsonArray>(args.Data);
+            var payload = SimpleJson.DeserializeObject<JsonArray>(data);
 
             // Abort if this is not a OnJsonApiEvent.
             if (payload.Count != 3) return;

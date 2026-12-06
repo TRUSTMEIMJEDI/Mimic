@@ -4,7 +4,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Threading;
-using WebSocketSharp;
 
 namespace Conduit
 {
@@ -136,7 +135,7 @@ namespace Conduit
 
                 var result = await league.Request(method, path, body);
                 var contents = await result.Content.ReadAsStringAsync();
-                if (contents.IsNullOrEmpty()) contents = "null";
+                if (string.IsNullOrEmpty(contents)) contents = "null";
 
                 Send("[" + (long) MobileOpcode.Response + "," + id + "," + (long) result.StatusCode + "," + contents + "]");
             }

@@ -1,4 +1,5 @@
 ﻿using QRCoder;
+using QRCoder.Xaml;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -55,7 +56,16 @@ namespace Conduit
          */
         public void OpenGithub(object sender, EventArgs args)
         {
-            Process.Start("https://github.com/molenzwiebel/mimic");
+            OpenUrl("https://github.com/molenzwiebel/mimic");
+        }
+
+        /**
+         * Opens the specified URL in the default browser.
+         */
+        private static void OpenUrl(string url)
+        {
+            // .NET only hands URLs to the shell when explicitly asked to.
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
 
         /**
@@ -63,7 +73,7 @@ namespace Conduit
          */
         public void OpenDiscord(object sender, EventArgs args)
         {
-            Process.Start("https://discord.gg/bfxdsRC");
+            OpenUrl("https://discord.gg/bfxdsRC");
         }
 
         /**
@@ -83,7 +93,7 @@ namespace Conduit
             // Step 3: Delete Executable.
             Process.Start(new ProcessStartInfo
             {
-                Arguments = "/C choice /C Y /N /D Y /T 3 & Del " + System.Reflection.Assembly.GetExecutingAssembly().Location,
+                Arguments = "/C choice /C Y /N /D Y /T 3 & Del \"" + Environment.ProcessPath + "\"",
                 WindowStyle = ProcessWindowStyle.Hidden,
                 CreateNoWindow = true,
                 FileName = "cmd.exe"

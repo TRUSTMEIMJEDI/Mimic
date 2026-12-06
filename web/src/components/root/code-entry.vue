@@ -10,65 +10,82 @@
 </template>
 
 <script lang="ts">
-    import { Component, Prop, Vue } from "vue-property-decorator";
+    import { defineComponent } from "vue";
 
-    @Component({})
-    export default class CodeEntry extends Vue {
-        @Prop()
-        value: string;
+    export default defineComponent({
+        props: {
+            modelValue: { type: String, default: "" }
+        },
+
+        emits: ["update:modelValue"],
 
         mounted() {
             // Import previous value.
-            const keys = Object.keys(this.$refs);
+            const inputs = this.inputs();
 
-            this.value.split("").forEach((digit, idx) => {
-                (<any>this.$refs[keys[idx]]).value = digit;
+            this.modelValue.split("").forEach((digit, idx) => {
+                if (inputs[idx]) inputs[idx].value = digit;
             });
 
-            for (const key of keys) {
-                (<any>this.$refs[key]).addEventListener("focus", () => {
+            for (const input of inputs) {
+                input.addEventListener("focus", () => {
                     document.body.classList.add("in-input");
                 });
 
-                (<any>this.$refs[key]).addEventListener("blur", () => {
+                input.addEventListener("blur", () => {
                     document.body.classList.remove("in-input");
                 });
             }
-        }
+        },
 
-        nextCharacter(ev: KeyboardEvent) {
-            const tgt: HTMLInputElement = <HTMLInputElement>ev.target;
-            const next = tgt.getAttribute("data-next");
+        methods: {
+            /**
+             * @returns the six digit inputs, in order
+             */
+            inputs(): HTMLInputElement[] {
+                return ["d0", "d1", "d2", "d3", "d4", "d5"].map(x => this.$refs[x] as HTMLInputElement);
+            },
 
-            if (tgt.value.length > 0 && next) {
-                // Go to next.
-                (<any>this.$refs[next]).focus();
+            nextCharacter(ev: KeyboardEvent) {
+                const tgt = <HTMLInputElement>ev.target;
+                const next = tgt.getAttribute("data-next");
+
+                if (tgt.value.length > 0 && next) {
+                    // Go to next.
+                    (this.$refs[next] as HTMLInputElement).focus();
+                }
+
+                const total = this.inputs().map(x => x.value).join("");
+                this.$emit("update:modelValue", total);
+            },
+
+            maybePreviousCharacter(ev: KeyboardEvent) {
+                const tgt = <HTMLInputElement>ev.target;
+
+                // If this is backspace and we're currently empty, go back to previous.
+                if (isBackspace(ev) && !tgt.value) {
+                    const prev = tgt.getAttribute("data-prev");
+                    if (!prev) return;
+
+                    // Clear previous and focus.
+                    const prevInput = this.$refs[prev] as HTMLInputElement;
+                    prevInput.value = "";
+                    prevInput.focus();
+
+                    return;
+                }
+
+                // If there was already a value in here, don't accept another.
+                if (tgt.value.length && !isBackspace(ev)) {
+                    ev.preventDefault();
+                }
             }
-
-            const total = Object.keys(this.$refs).map(x => (<any>this.$refs[x]).value).join("");
-            this.$emit("input", total);
         }
+    });
 
-        maybePreviousCharacter(ev: KeyboardEvent) {
-            const tgt: HTMLInputElement = <HTMLInputElement>ev.target;
-
-            // If this is backspace and we're currently empty, go back to previous.
-            if (ev.which === 8 && !tgt.value) {
-                const prev = tgt.getAttribute("data-prev");
-                if (!prev) return;
-
-                // Clear previous and focus.
-                (<any>this.$refs[prev]).value = "";
-                (<any>this.$refs[prev]).focus();
-
-                return;
-            }
-
-            // If there was already a value in here, don't accept another.
-            if (tgt.value.length && ev.which !== 8) {
-                ev.preventDefault();
-            }
-        }
+    // Some mobile keyboards only report the legacy key code.
+    function isBackspace(ev: KeyboardEvent) {
+        return ev.key === "Backspace" || ev.keyCode === 8;
     }
 </script>
 

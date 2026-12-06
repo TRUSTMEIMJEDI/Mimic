@@ -2,7 +2,7 @@
     <div class="invites" :class="pendingInvites.length > 0 && 'some'">
         <span v-if="pendingInvites.length > 0" class="invite-header">Game Invites</span>
 
-        <transition-group name="expand">
+        <transition-group name="expand" tag="span">
             <div v-for="invite in pendingInvites" :key="invite.invitationId" class="invite">
                 <img :src="getSummonerIcon(invite)">
 
@@ -95,6 +95,6 @@
     .expand-enter-active, .expand-leave-active
         transition max-height 0.3s ease
 
-    .expand-enter, .expand-leave-to
+    .expand-enter-from, .expand-leave-to
         max-height 0
 </style>

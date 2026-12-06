@@ -17,9 +17,9 @@ This repository contains the source code for Mimic. [Looking for the page with f
 
 Mimic is composed of three different components: **web**, **conduit** and **rift**. Please read the appropriate READMEs in the subdirectories for information on how to develop for the platform.
 
-- [**Web**](/web) is the user interface presented to users. It uses Vue with Typescript and handles the actual controlling of the client.
+- [**Web**](/web) is the user interface presented to users. It uses Vue 3 with Typescript and handles the actual controlling of the client.
 
-- [**Conduit**](/conduit) is the Windows application that redirects client traffic to the mobile website. It is written in C# and uses Websockets to connect to both the LCU and the mobile client.
+- [**Conduit**](/conduit) is the Windows application that redirects client traffic to the mobile website. It is written in C# (.NET 10, WPF) and uses Websockets to connect to both the LCU and the mobile client.
 
 - [**Rift**](/rift) is a Node/Express application that is responsible for tunneling a `Web <-> Conduit` connection through a central server. It also keeps track of the 6-digit codes issued to clients, doing so by signing JWT tokens. It does not get into contact with any raw data, since all traffic is end-to-end encrypted.
 

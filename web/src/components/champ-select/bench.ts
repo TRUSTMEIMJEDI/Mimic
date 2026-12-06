@@ -1,44 +1,52 @@
-import Vue from "vue";
-import { Component, Prop } from "vue-property-decorator";
-import { ChampSelectState, default as ChampSelect } from "./champ-select";
-import Root from "../root/root";
+import { defineComponent, type PropType } from "vue";
+import { champSelectOf, type ChampSelectApi, type ChampSelectState } from "./champ-select";
+import { rootOf, type RootApi } from "../root/root-api";
 import { championSplashUrls } from "@/constants";
 
-@Component
-export default class Bench extends Vue {
-    $root: Root;
-    $parent: ChampSelect;
+export default defineComponent({
+    props: {
+        state: { type: Object as PropType<ChampSelectState>, required: true },
+        show: { type: Boolean, default: false }
+    },
 
-    @Prop()
-    state: ChampSelectState;
+    emits: ["close"],
 
-    @Prop()
-    show: boolean;
+    computed: {
+        root(): RootApi {
+            return rootOf(this);
+        },
 
-    /**
-     * Swaps the currently selected champion with the specified champion,
-     * closing the drawer.
-     */
-    swapWithChampion(id: number) {
-        this.$root.request("/lol-champ-select/v1/session/bench/swap/" + id, "POST");
-        this.$emit("close");
+        champSelect(): ChampSelectApi {
+            return champSelectOf(this);
+        }
+    },
+
+    methods: {
+        /**
+         * Swaps the currently selected champion with the specified champion,
+         * closing the drawer.
+         */
+        swapWithChampion(id: number) {
+            this.root.request("/lol-champ-select/v1/session/bench/swap/" + id, "POST");
+            this.$emit("close");
+        },
+
+        /**
+         * @returns the background image for the specified champion
+         */
+        getChampionBackground(id: number) {
+            const champ = this.champSelect.championDetails[id];
+            if (!champ) return "background-color: transparent;";
+
+            return "background-image: " + championSplashUrls(champ, 0) + ";";
+        },
+
+        /**
+         * @returns the name of the champion with the specified id
+         */
+        getChampionName(id: number) {
+            const champ = this.champSelect.championDetails[id];
+            return champ ? champ.name : "Unknown";
+        }
     }
-
-    /**
-     * @returns the background image for the specified champion
-     */
-    getChampionBackground(id: number) {
-        const champ = this.$parent.championDetails[id];
-        if (!champ) return "background-color: transparent;";
-
-        return "background-image: " + championSplashUrls(champ, 0) + ";";
-    }
-
-    /**
-     * @returns the name of the champion with the specified id
-     */
-    getChampionName(id: number) {
-        const champ = this.$parent.championDetails[id];
-        return champ ? champ.name : "Unknown";
-    }
-}
+});

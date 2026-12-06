@@ -31,7 +31,7 @@ namespace Conduit
             {
                 UseShellExecute = true,
                 WorkingDirectory = Environment.CurrentDirectory,
-                FileName = Assembly.GetEntryAssembly().Location,
+                FileName = Environment.ProcessPath,
                 Verb = "runas"
             };
 

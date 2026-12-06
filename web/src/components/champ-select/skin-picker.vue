@@ -5,7 +5,7 @@
             <div class="header">Select Your Skin</div>
 
             <div class="content">
-                <a class="skin" v-if="skin.ownership.owned" v-for="skin in availableSkins" @click="selectSkin(skin)">
+                <a class="skin" v-for="skin in availableSkins" :key="skin.id" @click="selectSkin(skin)">
                     <div class="skin-image" :style="getSkinImage(skin)"></div>
                     <div class="name">{{ skin.name }}</div>
                 </a>

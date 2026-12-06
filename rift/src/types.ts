@@ -1,18 +1,8 @@
-
-declare module "http" {
-    class IncomingMessage {
-        code: string;
-    }
-
-    // ws refers to this interface but newer node functions don't have it.
-    interface OutgoingHttpHeaders {}
-}
-
 /**
  * Represents an opcode sent/received by Rift. These are the first element
  * of arrays.
  */
-export const enum RiftOpcode {
+export enum RiftOpcode {
     // A new Mobile -> Conduit connection was established.
     OPEN = 1,
 

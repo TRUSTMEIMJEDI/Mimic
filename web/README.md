@@ -1,18 +1,18 @@
 # :iphone: Mimic - Web
 
-The web component for Mimic. Uses [Vue](https://vuejs.org), [TypeScript](https://www.typescriptlang.org) and [Stylus](http://stylus-lang.com). This is the actual component that powers the web application. It is served using a simple Nginx static host, with CloudFlare for caching.
+The web component for Mimic. Uses [Vue 3](https://vuejs.org), [TypeScript](https://www.typescriptlang.org) and [Stylus](http://stylus-lang.com). This is the actual component that powers the web application. It is served using a simple Nginx static host, with CloudFlare for caching.
 
 ## Development
 
-You will need [Yarn](https://yarnpkg.com/lang/en/) for developing the web component.
+You will need [Node.js](https://nodejs.org) 20.19 or newer (22 LTS or 24 LTS recommended). The web component uses [Vue 3](https://vuejs.org) and is built with [Vite](https://vite.dev).
 
-After checking out the source, run `yarn install` to install all dependencies. You will only need to do this after pulling updates from Github.
+After checking out the source, run `npm install` to install all dependencies. You will only need to do this after pulling updates from Github.
 
-During development, you can use `yarn serve` to start a webserver at [localhost:8080](http://localhost:8080). This webserver uses Hot Module Reloading to automatically refresh the UI whenever a file is edited.
+During development, you can use `npm run dev` to start a webserver at [localhost:8080](http://localhost:8080). It reloads the UI automatically whenever a file is edited. Note that browsers only allow the encryption Mimic needs on `https://` pages and on `localhost`, so opening the dev server on your phone through your computer's IP address will not be able to connect.
 
-Building a release bundle can be done using `yarn build`. This will generate a folder called `dist/` that contains all files needed to deploy.
+`npm run typecheck` checks the TypeScript code and the component templates.
 
-Building is managed through vue-cli. It takes care of automatically optimizing, minifying, transpiling and everything else.
+Building a release bundle can be done using `npm run build`. This type-checks the code and generates a folder called `dist/` that contains all files needed to deploy, including the service worker for the installable web app.
 
 ## License
 

@@ -1,7 +1,6 @@
-import Vue from "vue";
-import Root, { Result } from "../root/root";
-import { Component } from "vue-property-decorator";
-import { ChampionDetails, loadCDragonChampions, loadDdragon, mapBackground, Role } from "@/constants";
+import { defineComponent } from "vue";
+import { rootOf, type Result, type RootApi } from "../root/root-api";
+import { type ChampionDetails, loadCDragonChampions, loadDdragon, mapBackground, type Role } from "@/constants";
 
 import Timer from "./timer.vue";
 import Members from "./members.vue";
@@ -109,47 +108,79 @@ export interface SkinItem {
     };
 }
 
-@Component({
+/**
+ * The part of the champ select component that its child components use.
+ * Children reach it through `this.$parent`; this interface gives that access a proper type.
+ */
+export interface ChampSelectApi {
+    state: ChampSelectState | null;
+    gameflowState: GameflowState | null;
+    rerollState: RerollState;
+    runePages: RunePage[];
+    currentRunePage: RunePage | null;
+    skins: SkinItem[];
+    championDetails: { [id: number]: ChampionDetails };
+    summonerSpellDetails: { [id: number]: { id: string, key: string, name: string } };
+
+    currentTurn: ChampSelectTurn | null;
+    hasLockedChampion: boolean;
+    hasEveryonePicked: boolean;
+
+    getActions(member: ChampSelectMember, future?: boolean): ChampSelectAction | null;
+    getMember(cellId: number): ChampSelectMember;
+    selectRunePage(event: Event): void;
+    loadStatic(filename: string): Promise<any>;
+}
+
+/**
+ * @returns the champ select component that the specified child component is rendered in
+ */
+export function champSelectOf(vm: { $parent: unknown }): ChampSelectApi {
+    return vm.$parent as unknown as ChampSelectApi;
+}
+
+export default defineComponent({
     components: {
-        timer: Timer,
-        members: Members,
-        playerSettings: PlayerSettings,
-        summonerPicker: SummonerPicker,
-        championPicker: ChampionPicker,
-        runeEditor: RuneEditor,
-        bench: Bench,
-        skinPicker: SkinPicker
-    }
-})
-export default class ChampSelect extends Vue {
-    $root: Root;
+        Timer,
+        Members,
+        PlayerSettings,
+        SummonerPicker,
+        ChampionPicker,
+        RuneEditor,
+        Bench,
+        SkinPicker
+    },
 
-    state: ChampSelectState | null = null;
-    gameflowState: GameflowState | null = null;
-    rerollState: RerollState = { numberOfRolls: 0, maxRolls: 2 };
+    data() {
+        return {
+            state: null as ChampSelectState | null,
+            gameflowState: null as GameflowState | null,
+            rerollState: { numberOfRolls: 0, maxRolls: 2 } as RerollState,
 
-    runePages: RunePage[] = [];
-    currentRunePage: RunePage | null = null;
+            runePages: [] as RunePage[],
+            currentRunePage: null as RunePage | null,
 
-    skins: SkinItem[] = [];
-    pickingSkin = false;
+            skins: [] as SkinItem[],
+            pickingSkin: false,
 
-    // These two are used to map summoner/champion id -> data.
-    championDetails: { [id: number]: ChampionDetails } = {};
-    summonerSpellDetails: { [id: number]: { id: string, key: string, name: string } } = {};
+            // These two are used to map summoner/champion id -> data.
+            championDetails: {} as { [id: number]: ChampionDetails },
+            summonerSpellDetails: {} as { [id: number]: { id: string, key: string, name: string } },
 
-    // Information for the summoner spell overlay.
-    pickingSummonerSpell = false;
-    pickingFirstSummonerSpell = false;
+            // Information for the summoner spell overlay.
+            pickingSummonerSpell: false,
+            pickingFirstSummonerSpell: false,
 
-    // Information for the champion picker.
-    pickingChampion = false;
+            // Information for the champion picker.
+            pickingChampion: false,
 
-    // Information for the rune editor.
-    showingRuneOverlay = false;
+            // Information for the rune editor.
+            showingRuneOverlay: false,
 
-    // Information for the reroll bench.
-    showingBench = false;
+            // Information for the reroll bench.
+            showingBench: false
+        };
+    },
 
     mounted() {
         this.loadStatic("champion.json").then(map => {
@@ -180,177 +211,189 @@ export default class ChampSelect extends Vue {
         });
 
         // Start observing champion select.
-        this.$root.observe("/lol-champ-select/v1/session", this.handleChampSelectChange.bind(this));
+        this.root.observe("/lol-champ-select/v1/session", this.handleChampSelectChange);
 
         // Keep track of reroll points for if we play ARAM.
-        this.$root.observe("/lol-summoner/v1/current-summoner/rerollPoints", result => {
+        this.root.observe("/lol-summoner/v1/current-summoner/rerollPoints", result => {
             this.rerollState = result.status === 200 ? result.content : { numberOfRolls: 0, maxRolls: 2 };
         });
 
         // Observe runes
-        this.$root.observe("/lol-perks/v1/pages", response => {
-            response.status === 200 && (this.runePages = response.content);
-            response.status === 200 && (this.runePages.sort((a, b) => a.order - b.order));
+        this.root.observe("/lol-perks/v1/pages", response => {
+            if (response.status !== 200) return;
+
+            const pages: RunePage[] = response.content;
+            pages.sort((a, b) => a.order - b.order);
+            this.runePages = pages;
         });
 
-        this.$root.observe("/lol-perks/v1/currentpage", response => {
-            this.currentRunePage = response.status === 200 ? response.content : null;
+        this.root.observe("/lol-perks/v1/currentpage", response => {
+            const current: RunePage | null = response.status === 200 ? response.content : null;
+            this.currentRunePage = current;
 
             // Update the isActive param if needed.
-            if (this.currentRunePage) {
-                this.runePages.forEach(x => x.isActive = x.id === this.currentRunePage!.id);
+            if (current) {
+                this.runePages.forEach(x => x.isActive = x.id === current.id);
             }
         });
-    }
+    },
 
-    /**
-     * Handles a change to the champion select and updates the state appropriately.
-     * Note: this cannot be an arrow function for various changes. See the lobby component for more info.
-     */
-    handleChampSelectChange = async function(this: ChampSelect, result: Result) {
-        if (result.status !== 200) {
-            this.state = null;
-            return;
+    computed: {
+        root(): RootApi {
+            return rootOf(this);
+        },
+
+        /**
+         * @returns the map background for the current queue
+         */
+        background(): string {
+            if (!this.gameflowState) return "background-image: url(" + MagicBackground + ")";
+            return mapBackground(this.gameflowState.map.id);
+        },
+
+        // TODO: Maybe unify the following two functions?
+        /**
+         * @returns the current turn happening, or null if no single turn is currently happening (pre and post picks)
+         */
+        currentTurn(): ChampSelectTurn | null {
+            if (!this.state || this.state.timer.phase !== "BAN_PICK") return null;
+            // Find the first set of actions that has at least one not completed.
+            return this.state.actions.filter(x => x.filter(y => !y.completed).length > 0)[0] || null;
+        },
+
+        /**
+         * @returns the next turn happening, or null if there is no next turn.
+         */
+        nextTurn(): ChampSelectTurn | null {
+            if (!this.state || this.state.timer.phase !== "BAN_PICK") return null;
+            return this.state.actions.filter(x => x.filter(y => !y.completed).length > 0)[1] || null;
+        },
+
+        /**
+         * @returns whether the local summoner still needs to pick a champion or not
+         */
+        hasLockedChampion(): boolean {
+            const state = this.state;
+            return !!state // A state exists.
+                && state.actions.filter(x => // and we cannot find a pick turn in which
+                    x.filter(y => // there exists an action...
+                        y.actorCellId === state.localPlayerCellId // by the current player
+                        && y.type === "pick" // that has to pick a champion
+                        && !y.completed // and hasn't been completed yet
+                    ).length > 0).length === 0;
+        },
+
+        /**
+         * @returns whether everyone has picked their champion already
+         */
+        hasEveryonePicked(): boolean {
+            return !!this.state // A state exists.
+                && this.state.actions.filter(x => // and we cannot find a pick turn in which
+                    x.filter(y => // there exists an action...
+                        y.type === "pick" // that has to pick a champion
+                        && !y.completed // and hasn't been completed yet
+                    ).length > 0).length === 0;
         }
-        
-        const newState: ChampSelectState = result.content;
-        newState.localPlayer = newState.myTeam.filter(x => x.cellId === newState.localPlayerCellId)[0];
+    },
 
-        // If we haven't loaded skins before, do so now.
-        if (!this.skins.length) {
-            const url = `/lol-champions/v1/inventories/${newState.localPlayer.summonerId}/skins-minimal`;
-            this.skins = await this.$root.request(url).then(x => x.content);
-
-            this.$root.observe(url, data => {
-                this.skins = data.status === 200 ? data.content : []
-            });
-        }
-
-        // For everyone on our team, request their summoner name.
-        await Promise.all(newState.myTeam.map(async mem => {
-            if (mem.playerType === "BOT") {
-                mem.displayName = (this.championDetails[mem.championId] || { name: "Unknown" }).name + " Bot";
-            } else {
-                const summ = (await this.$root.request("/lol-summoner/v1/summoners/" + mem.summonerId)).content;
-                mem.displayName = summ.displayName;
+    methods: {
+        /**
+         * Handles a change to the champion select and updates the state appropriately.
+         */
+        async handleChampSelectChange(result: Result) {
+            if (result.status !== 200) {
+                this.state = null;
+                return;
             }
-            mem.isFriendly = true;
-        }));
 
-        // Give enemy summoners obfuscated names, if we don't know their names
-        newState.theirTeam.forEach((mem, idx) => {
-            mem.displayName = "Summoner " + (idx + 1);
-            mem.isFriendly = false;
-        });
+            const newState: ChampSelectState = result.content;
+            newState.localPlayer = newState.myTeam.filter(x => x.cellId === newState.localPlayerCellId)[0];
 
-        // If we weren't in champ select before, fetch some data.
-        if (!this.state) {
-            // Gameflow, which contains information about the map and gamemode we are queued up for.
-            this.$root.request("/lol-gameflow/v1/session").then(x => {
-                x.status === 200 && (this.gameflowState = <GameflowState>x.content);
+            // If we haven't loaded skins before, do so now.
+            if (!this.skins.length) {
+                const url = `/lol-champions/v1/inventories/${newState.localPlayer.summonerId}/skins-minimal`;
+                this.skins = await this.root.request(url).then(x => x.content);
+
+                this.root.observe(url, data => {
+                    this.skins = data.status === 200 ? data.content : [];
+                });
+            }
+
+            // For everyone on our team, request their summoner name.
+            await Promise.all(newState.myTeam.map(async mem => {
+                if (mem.playerType === "BOT") {
+                    mem.displayName = (this.championDetails[mem.championId] || { name: "Unknown" }).name + " Bot";
+                } else {
+                    const summ = (await this.root.request("/lol-summoner/v1/summoners/" + mem.summonerId)).content;
+                    mem.displayName = summ.displayName;
+                }
+                mem.isFriendly = true;
+            }));
+
+            // Give enemy summoners obfuscated names, if we don't know their names
+            newState.theirTeam.forEach((mem, idx) => {
+                mem.displayName = "Summoner " + (idx + 1);
+                mem.isFriendly = false;
+            });
+
+            // If we weren't in champ select before, fetch some data.
+            if (!this.state) {
+                // Gameflow, which contains information about the map and gamemode we are queued up for.
+                this.root.request("/lol-gameflow/v1/session").then(x => {
+                    if (x.status === 200) this.gameflowState = <GameflowState>x.content;
+                });
+            }
+
+            const oldAction = this.state ? this.getActions(this.state.localPlayer) : undefined;
+            this.state = newState;
+
+            const newAction = this.getActions(newState.localPlayer);
+            // If we didn't have an action and have one now, or if the actions differ in id, present the champion picker.
+            if ((!oldAction && newAction) || (newAction && oldAction && oldAction.id !== newAction.id)) {
+                this.pickingChampion = true;
+            }
+        },
+
+        /**
+         * @returns the action in the current turn for the specified member, or null if the member can't do anything
+         */
+        getActions(member: ChampSelectMember, future = false): ChampSelectAction | null {
+            const turn = future ? this.nextTurn : this.currentTurn;
+            return turn ? turn.filter(x => x.actorCellId === member.cellId)[0] || null : null;
+        },
+
+        /**
+         * @returns the member associated with the specified cellId
+         */
+        getMember(cellId: number): ChampSelectMember {
+            if (!this.state) throw new Error("Shouldn't happen");
+            return this.state.myTeam.filter(x => x.cellId === cellId)[0] || this.state.theirTeam.filter(x => x.cellId === cellId)[0];
+        },
+
+        /**
+         * Selects the specified rune page, by setting its `current` property to true and calling the collections backend.
+         */
+        selectRunePage(event: Event) {
+            const id = +(event.target as HTMLSelectElement).value;
+            this.runePages.forEach(r => r.isActive = r.id === id);
+            this.root.request("/lol-perks/v1/currentpage", "PUT", "" + id);
+        },
+
+        /**
+         * Helper method to load the specified json name from the ddragon static data.
+         */
+        async loadStatic(filename: string): Promise<any> {
+            const ddragonVersion = await loadDdragon();
+            return new Promise(resolve => {
+                const req = new XMLHttpRequest();
+                req.onreadystatechange = () => {
+                    if (req.status !== 200 || !req.responseText || req.readyState !== 4) return;
+                    const map = JSON.parse(req.responseText);
+                    resolve(map);
+                };
+                req.open("GET", `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/data/en_US/${filename}`, true);
+                req.send();
             });
         }
-
-        const oldAction = this.state ? this.getActions(this.state.localPlayer) : undefined;
-        this.state = newState;
-
-        const newAction = this.getActions(this.state.localPlayer);
-        // If we didn't have an action and have one now, or if the actions differ in id, present the champion picker.
-        if ((!oldAction && newAction) || (newAction && oldAction && oldAction.id !== newAction.id)) {
-            this.pickingChampion = true;
-        }
-    };
-
-    /**
-     * @returns the map background for the current queue
-     */
-    get background(): string {
-        if (!this.gameflowState) return "background-image: url(" + MagicBackground + ")";
-        return mapBackground(this.gameflowState.map.id);
     }
-
-    // TODO: Maybe unify the following two functions?
-    /**
-     * @returns the current turn happening, or null if no single turn is currently happening (pre and post picks)
-     */
-    get currentTurn(): ChampSelectTurn | null {
-        if (!this.state || this.state.timer.phase !== "BAN_PICK") return null;
-        // Find the first set of actions that has at least one not completed.
-        return this.state.actions.filter(x => x.filter(y => !y.completed).length > 0)[0];
-    }
-
-    /**
-     * @returns the next turn happening, or null if there is no next turn.
-     */
-    get nextTurn(): ChampSelectTurn | null {
-        if (!this.state || this.state.timer.phase !== "BAN_PICK") return null;
-        return this.state.actions.filter(x => x.filter(y => !y.completed).length > 0)[1];
-    }
-
-    /**
-     * @returns the action in the current turn for the specified member, or null if the member can't do anything
-     */
-    getActions(member: ChampSelectMember, future = false): ChampSelectAction | null {
-        const turn = future ? this.nextTurn : this.currentTurn;
-        return turn ? turn.filter(x => x.actorCellId === member.cellId)[0] || null : null;
-    }
-
-    /**
-     * @returns the member associated with the specified cellId
-     */
-    getMember(cellId: number): ChampSelectMember {
-        if (!this.state) throw new Error("Shouldn't happen");
-        return this.state.myTeam.filter(x => x.cellId === cellId)[0] || this.state.theirTeam.filter(x => x.cellId === cellId)[0];
-    }
-
-    /**
-     * Selects the specified rune page, by setting its `current` property to true and calling the collections backend.
-     */
-    selectRunePage(event: Event) {
-        const id = +(event.target as HTMLSelectElement).value;
-        this.runePages.forEach(r => r.isActive = r.id === id);
-        this.$root.request("/lol-perks/v1/currentpage", "PUT", "" + id);
-    }
-
-    /**
-     * @returns whether the local summoner still needs to pick a champion or not
-     */
-    get hasLockedChampion(): boolean {
-        return !!this.state // A state exists.
-            && this.state.actions.filter(x => // and we cannot find a pick turn in which
-                x.filter(y => // there exists an action...
-                    y.actorCellId === this.state!.localPlayerCellId // by the current player
-                    && y.type === "pick" // that has to pick a champion
-                    && !y.completed // and hasn't been completed yet
-                ).length > 0).length === 0;
-    }
-
-    /**
-     * @returns whether everyone has picked their champion already
-     */
-    get hasEveryonePicked(): boolean {
-        return !!this.state // A state exists.
-            && this.state.actions.filter(x => // and we cannot find a pick turn in which
-                x.filter(y => // there exists an action...
-                    y.type === "pick" // that has to pick a champion
-                    && !y.completed // and hasn't been completed yet
-                ).length > 0).length === 0;
-    }
-
-    /**
-     * Helper method to load the specified json name from the ddragon static data.
-     */
-    public async loadStatic(filename: string): Promise<any> {
-        const ddragonVersion = await loadDdragon();
-        return new Promise(resolve => {
-            const req = new XMLHttpRequest();
-            req.onreadystatechange = () => {
-                if (req.status !== 200 || !req.responseText || req.readyState !== 4) return;
-                const map = JSON.parse(req.responseText);
-                resolve(map);
-            };
-            req.open("GET", `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/data/en_US/${filename}`, true);
-            req.send();
-        });
-    }
-}
+});

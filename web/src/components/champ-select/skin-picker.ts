@@ -1,54 +1,61 @@
-import Vue from "vue";
-import { Component, Prop } from "vue-property-decorator";
-import { ChampSelectState, default as ChampSelect, SkinItem } from "./champ-select";
-import Root from "../root/root";
+import { defineComponent, type PropType } from "vue";
+import { champSelectOf, type ChampSelectApi, type ChampSelectState, type SkinItem } from "./champ-select";
+import { rootOf, type RootApi } from "../root/root-api";
 import { championSplashUrls } from "@/constants";
 
-@Component
-export default class SkinPicker extends Vue {
-    $root: Root;
-    $parent: ChampSelect;
+export default defineComponent({
+    props: {
+        state: { type: Object as PropType<ChampSelectState>, required: true },
+        show: { type: Boolean, default: false }
+    },
 
-    @Prop()
-    state: ChampSelectState;
+    emits: ["close"],
 
-    @Prop()
-    show: boolean;
+    computed: {
+        root(): RootApi {
+            return rootOf(this);
+        },
 
-    /**
-     * @returns the skins available for the selected champion
-     */
-    get availableSkins() {
-        // Find ID of selected champion.
-        const member = this.state.localPlayer;
-        const act = this.$parent.getActions(member);
-        const champId = (act ? act.championId : 0) || member.championId || member.championPickIntent;
-        if (!champId) return [];
+        champSelect(): ChampSelectApi {
+            return champSelectOf(this);
+        },
 
-        // Also return unavailable skins, we can filter them out.
-        return this.$parent.skins.filter(x => x.championId === champId);
+        /**
+         * @returns the owned skins for the selected champion
+         */
+        availableSkins(): SkinItem[] {
+            // Find ID of selected champion.
+            const member = this.state.localPlayer;
+            const act = this.champSelect.getActions(member);
+            const champId = (act ? act.championId : 0) || member.championId || member.championPickIntent;
+            if (!champId) return [];
+
+            return this.champSelect.skins.filter(x => x.championId === champId && x.ownership.owned);
+        }
+    },
+
+    methods: {
+        /**
+         * Selects the specified skin.
+         */
+        selectSkin(skin: SkinItem) {
+            if (!skin.ownership.owned) return;
+
+            this.root.request("/lol-champ-select/v1/session/my-selection", "PATCH", JSON.stringify({
+                selectedSkinId: skin.id
+            }));
+
+            this.$emit("close");
+        },
+
+        /**
+         * @returns the url to the splashart for the specified skin id
+         */
+        getSkinImage(skin: SkinItem): string {
+            const champ = this.champSelect.championDetails[skin.championId];
+            if (!champ) return "";
+
+            return `background-image: ${championSplashUrls(champ, skin.id % 1000)};`;
+        }
     }
-
-    /**
-     * Selects the specified summoner, optionally swapping the spells.
-     */
-    selectSkin(skin: SkinItem) {
-        if (!skin.ownership.owned) return;
-
-        this.$root.request("/lol-champ-select/v1/session/my-selection", "PATCH", JSON.stringify({
-            selectedSkinId: skin.id
-        }));
-
-        this.$emit("close");
-    }
-
-    /**
-     * @returns the url to the splashart for the specified skin id
-     */
-    getSkinImage(skin: SkinItem): string {
-        const champ = this.$parent.championDetails[skin.championId];
-        if (!champ) return "";
-
-        return `background-image: ${championSplashUrls(champ, skin.id % 1000)};`;
-    }
-}
+});

@@ -120,7 +120,7 @@ namespace Conduit
 
             if (exists)
             {
-                BOOT_KEY.SetValue(Program.APP_NAME, Assembly.GetExecutingAssembly().Location);
+                BOOT_KEY.SetValue(Program.APP_NAME, "\"" + Environment.ProcessPath + "\"");
             }
 
             return exists;
@@ -136,7 +136,7 @@ namespace Conduit
                 BOOT_KEY.DeleteValue(Program.APP_NAME);
             } else
             {
-                BOOT_KEY.SetValue(Program.APP_NAME, Assembly.GetExecutingAssembly().Location);
+                BOOT_KEY.SetValue(Program.APP_NAME, "\"" + Environment.ProcessPath + "\"");
             }
         }
 

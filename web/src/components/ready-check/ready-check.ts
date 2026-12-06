@@ -1,6 +1,5 @@
-import Vue from "vue";
-import Root, { Result } from "../root/root";
-import { Component } from "vue-property-decorator";
+import { defineComponent, markRaw } from "vue";
+import { rootOf, type Result, type RootApi } from "../root/root-api";
 
 import AudioPath from "../../static/queue-pop.mp3";
 
@@ -10,16 +9,17 @@ interface ReadyCheckState {
     playerResponse: "Accepted" | "Declined";
 }
 
-@Component
-export default class ReadyCheck extends Vue {
-    $root: Root;
-
-    state: ReadyCheckState | null = null;
-    audio = new Audio(AudioPath);
+export default defineComponent({
+    data() {
+        return {
+            state: null as ReadyCheckState | null,
+            audio: markRaw(new Audio(AudioPath))
+        };
+    },
 
     mounted() {
         // Start observing the ready check.
-        this.$root.observe("/lol-matchmaking/v1/ready-check", this.handleReadyCheckChange.bind(this));
+        this.root.observe("/lol-matchmaking/v1/ready-check", this.handleReadyCheckChange);
 
         // Add a sneaky touch handler on document to make sure we can play a sound when queue pops.
         // iOS only allows you to play sounds "at random" once you've played at least once in response
@@ -34,66 +34,72 @@ export default class ReadyCheck extends Vue {
                 hasPermission = true;
             }
         });
-    }
+    },
 
-    /**
-     * Handles a change to the ready check state. Plays sounds(/vibrates) if needed.
-     * Note: this cannot be an arrow function for various changes. See the lobby component for more info.
-     */
-    handleReadyCheckChange = async function(this: ReadyCheck, result: Result) {
-        if (result.status !== 200) {
-            this.state = null;
-            return;
+    computed: {
+        root(): RootApi {
+            return rootOf(this);
+        },
+
+        /**
+         * @returns if the ready check popup should show
+         */
+        shouldShow(): boolean {
+            return !!(this.state && this.state.state === "InProgress");
+        },
+
+        /**
+         * Computes the width of the countdown progress bar and returns it as a css property.
+         */
+        progressWidth(): string {
+            if (!this.state) return "width: 0%;";
+            return "width: " + ((12 - this.state.timer) * (100 / 12)) + "%;";
+        },
+
+        /**
+         * Checks whether or not the user has already responded to the current ready check.
+         */
+        hasResponded(): boolean {
+            return !!this.state && (this.state.playerResponse === "Accepted" || this.state.playerResponse === "Declined");
         }
+    },
 
-        const newState: ReadyCheckState = result.content;
+    methods: {
+        /**
+         * Handles a change to the ready check state. Plays sounds(/vibrates) if needed.
+         */
+        handleReadyCheckChange(result: Result) {
+            if (result.status !== 200) {
+                this.state = null;
+                return;
+            }
 
-        // If the queue just popped, play the sound (and vibrate on android).
-        if (this.state && this.state.state === "Invalid" && newState.state === "InProgress") {
-            this.audio.muted = false;
-            this.audio.play();
+            const newState: ReadyCheckState = result.content;
 
-            // Vibrate for half a second, then wait 1/4th of a second (on devices that support it).
-            navigator.vibrate = navigator.vibrate || (<any>navigator).webkitVibrate || (<any>navigator).mozVibrate || (<any>navigator).msVibrate;
-            if (navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 500, 250, 500, 250]);
+            // If the queue just popped, play the sound (and vibrate on android).
+            if (this.state && this.state.state === "Invalid" && newState.state === "InProgress") {
+                this.audio.muted = false;
+                this.audio.play();
+
+                // Vibrate for half a second, then wait 1/4th of a second (on devices that support it).
+                if (navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 500, 250, 500, 250]);
+            }
+
+            this.state = newState;
+        },
+
+        /**
+         * Accepts the ready check.
+         */
+        accept() {
+            this.root.request("/lol-matchmaking/v1/ready-check/accept", "POST");
+        },
+
+        /**
+         * Declines the ready check.
+         */
+        decline() {
+            this.root.request("/lol-matchmaking/v1/ready-check/decline", "POST");
         }
-
-        this.state = newState;
-    };
-
-    /**
-     * @returns if the ready check popup should show
-     */
-    get shouldShow(): boolean {
-        return !!(this.state && this.state.state === "InProgress");
     }
-
-    /**
-     * Computes the width of the countdown progress bar and returns it as a css property.
-     */
-    get progressWidth() {
-        if (!this.state) return "width: 0%;";
-        return "width: " + ((12 - this.state.timer) * (100 / 12)) + "%;";
-    }
-
-    /**
-     * Checks whether or not the user has already responded to the current ready check.
-     */
-    get hasResponded() {
-        return this.state && (this.state.playerResponse === "Accepted" || this.state.playerResponse === "Declined");
-    }
-
-    /**
-     * Accepts the ready check.
-     */
-    accept() {
-        this.$root.request("/lol-matchmaking/v1/ready-check/accept", "POST");
-    }
-
-    /**
-     * Declines the ready check.
-     */
-    decline() {
-        this.$root.request("/lol-matchmaking/v1/ready-check/decline", "POST");
-    }
-}
+});

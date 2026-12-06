@@ -5,7 +5,7 @@
         </a>
 
         <div class="chevron" v-else>
-            <a class="reroll-button bordered" @click="reroll()" :class="canReroll || 'disabled'">
+            <a class="reroll-button bordered" @click="reroll()" :class="{ disabled: !canReroll }">
                 <i class="ion-loop" style="margin-right: 15px"></i>
                 <span>Reroll {{ rerollState }}</span>
             </a>
@@ -17,8 +17,8 @@
         </div>
 
         <div class="runes">
-            <select class="league" @change="$parent.selectRunePage($event)">
-                <option :value="rune.id" :selected="rune.isActive" v-for="rune in $parent.runePages">{{ rune.name }}</option>
+            <select class="league" @change="champSelect.selectRunePage($event)">
+                <option :value="rune.id" :selected="rune.isActive" v-for="rune in champSelect.runePages" :key="rune.id">{{ rune.name }}</option>
             </select>
 
             <div class="circular-button" @click="$emit('runes')"><i class="ion-edit"></i></div>
@@ -26,7 +26,7 @@
 
         <div class="skins" :class="!canPickSkins && 'disabled'">
             <div class="circular-button squared" @click="canPickSkins && $emit('skins')">
-                <img :src="require('../../static/skin_picker_icon.png')" style="height: 70px">
+                <img :src="skinPickerIcon" style="height: 70px">
             </div>
         </div>
 

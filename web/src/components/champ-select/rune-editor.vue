@@ -5,8 +5,8 @@
             <div class="header">Edit Rune Pages</div>
 
             <div class="page-options">
-                <select class="league" @change="$parent.selectRunePage($event)">
-                    <option :value="rune.id" :selected="rune.isActive" v-for="rune in $parent.runePages.filter(x => x.isEditable)">{{ rune.name }}</option>
+                <select class="league" @change="champSelect.selectRunePage($event)">
+                    <option :value="rune.id" :selected="rune.isActive" v-for="rune in editablePages" :key="rune.id">{{ rune.name }}</option>
                 </select>
 
                 <div class="circular-button" @click="addPage"><i class="ion-plus"></i></div>
@@ -20,7 +20,7 @@
                 </div>
 
                 <div class="tree-runes">
-                    <div v-for="(slot, idx) in getRuneTree(currentPage.primaryStyleId).slots" class="slot" :class="idx === 0 && 'keystone'">
+                    <div v-for="(slot, idx) in (getRuneTree(currentPage.primaryStyleId) || { slots: [] }).slots" class="slot" :class="idx === 0 && 'keystone'">
                         <div v-for="rune in slot.runes" :class="currentPage.selectedPerkIds[idx] === rune.id && 'selected'" @click="selectPrimaryRune(idx, rune.id)" class="rune" :style="getRuneIconStyle(rune)"></div>
                     </div>
                 </div>

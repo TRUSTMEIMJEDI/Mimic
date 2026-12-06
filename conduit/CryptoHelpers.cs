@@ -70,11 +70,10 @@ namespace Conduit
         public static string EncryptAES(byte[] key, string payload)
         {
             using (Aes aesAlg = Aes.Create())
-            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider())
             {
                 // Get 16 random bytes for our IV.
                 var iv = new byte[16];
-                rng.GetBytes(iv);
+                RandomNumberGenerator.Fill(iv);
 
                 aesAlg.Key = key;
                 aesAlg.IV = iv;

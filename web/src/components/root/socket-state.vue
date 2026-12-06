@@ -61,19 +61,27 @@
 </template>
 
 <script lang="ts">
-    import RiftSocket, { RiftSocketState } from "./rift-socket";
+    import { defineComponent, type PropType } from "vue";
+    import type RiftSocket from "./rift-socket";
+    import { RiftSocketState } from "./rift-socket";
     import CodeEntry from "./code-entry.vue";
-    import { Component, Prop, Vue } from "vue-property-decorator";
 
     let didFirstMount = false;
 
-    @Component({
-        components: { CodeEntry }
-    })
-    export default class SocketState extends Vue {
-        @Prop()
-        socket: RiftSocket;
-        code = localStorage ? localStorage.getItem("conduitID") || "" : "";
+    export default defineComponent({
+        components: { CodeEntry },
+
+        props: {
+            socket: { type: Object as PropType<RiftSocket | null>, default: null }
+        },
+
+        emits: ["connect", "reset"],
+
+        data() {
+            return {
+                code: window.localStorage ? localStorage.getItem("conduitID") || "" : ""
+            };
+        },
 
         mounted() {
             // On our first mount, check if we have a code from the query string. If we do,
@@ -93,29 +101,33 @@
                 this.code = match[1];
                 this.connect();
             }
-        }
+        },
 
-        connect() {
-            if (localStorage) localStorage.setItem("conduitID", this.code);
-            this.$emit("connect", this.code);
-        }
+        computed: {
+            didFailPubkey(): boolean {
+                return !!this.socket && this.socket.state === RiftSocketState.FAILED_NO_DESKTOP;
+            },
 
-        get didFailPubkey() {
-            return this.socket && this.socket.state === RiftSocketState.FAILED_NO_DESKTOP;
-        }
+            didGetDenied(): boolean {
+                return !!this.socket && this.socket.state === RiftSocketState.FAILED_DESKTOP_DENY;
+            },
 
-        get didGetDenied() {
-            return this.socket && this.socket.state === RiftSocketState.FAILED_DESKTOP_DENY;
-        }
+            isConnecting(): boolean {
+                return !!this.socket && this.socket.state === RiftSocketState.CONNECTING;
+            },
 
-        get isConnecting() {
-            return this.socket && this.socket.state === RiftSocketState.CONNECTING;
-        }
+            isHandshaking(): boolean {
+                return !!this.socket && this.socket.state === RiftSocketState.HANDSHAKING;
+            }
+        },
 
-        get isHandshaking() {
-            return this.socket && this.socket.state === RiftSocketState.HANDSHAKING;
+        methods: {
+            connect() {
+                if (window.localStorage) localStorage.setItem("conduitID", this.code);
+                this.$emit("connect", this.code);
+            }
         }
-    }
+    });
 </script>
 
 <style lang="stylus" scoped>

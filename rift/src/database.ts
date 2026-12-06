@@ -1,25 +1,38 @@
-import { open, Database } from "sqlite";
-import * as fs from "fs";
+import { DatabaseSync } from "node:sqlite";
 
-let database!: Database;
+let database: DatabaseSync | undefined;
+
+interface ConduitInstance {
+    code: string;
+    public_key: string;
+}
 
 /**
- * Creates or loads a new sqlite database.
+ * Creates or loads the sqlite database.
  */
-export async function create() {
-    const existed = fs.existsSync("database.db");
+export function create() {
+    database = new DatabaseSync("database.db");
 
-    database = await open("database.db");
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS \`conduit_instances\` (
+            \`code\`	    TEXT,
+            \`public_key\`	TEXT,
+            PRIMARY KEY(\`code\`)
+        );
+    `);
+}
 
-    if (!existed) {
-        await database.exec(`
-            CREATE TABLE \`conduit_instances\` (
-                \`code\`	    TEXT,
-                \`public_key\`	TEXT,
-                PRIMARY KEY(\`code\`)
-            );
-        `);
-    }
+function db(): DatabaseSync {
+    if (!database) throw new Error("Database not loaded yet.");
+    return database;
+}
+
+/**
+ * @returns whether an entry with the specified code exists
+ */
+function codeExists(code: string): boolean {
+    const row = db().prepare(`SELECT COUNT(*) as count FROM conduit_instances WHERE code = ?`).get(code) as { count: number };
+    return row.count > 0;
 }
 
 /**
@@ -27,25 +40,17 @@ export async function create() {
  * Either inserts the public key in the database, or returns the existing code
  * if it already existed.
  */
-export async function generateCode(pubkey: string): Promise<string> {
-    if (!database) throw new Error("Database not loaded yet.");
-
-    const existing = await database.get(`SELECT * FROM conduit_instances WHERE public_key = ? LIMIT 1`, pubkey);
+export function generateCode(pubkey: string): string {
+    const existing = db().prepare(`SELECT * FROM conduit_instances WHERE public_key = ? LIMIT 1`).get(pubkey) as ConduitInstance | undefined;
     if (existing) return existing.code;
 
     let code: string;
-    while (true) {
-        // Generate a random 6 digit number as code.
+    do {
+        // Generate a random 6 digit number as code, until we find one that isn't taken.
         code = (Math.floor(Math.random() * 900000) + 100000).toString();
+    } while (codeExists(code));
 
-        // Check if it already existed.
-        const existed = await database.get(`SELECT COUNT(*) as count FROM conduit_instances WHERE code = ?`, code);
-
-        // Break if unique, else loop again.
-        if (existed.count === 0) break;
-    }
-
-    await database.run(`INSERT INTO conduit_instances VALUES (?, ?)`, code, pubkey);
+    db().prepare(`INSERT INTO conduit_instances VALUES (?, ?)`).run(code, pubkey);
     return code;
 }
 
@@ -53,10 +58,8 @@ export async function generateCode(pubkey: string): Promise<string> {
  * Looks up the public key belonging to the specified code. Returns either the
  * key, or null if not found.
  */
-export async function lookup(code: string): Promise<{ public_key: string, code: string } | null> {
-    if (!database) throw new Error("Database not loaded yet.");
-
-    const entry = await database.get(`SELECT * FROM conduit_instances WHERE code = ? LIMIT 1`, code);
+export function lookup(code: string): ConduitInstance | null {
+    const entry = db().prepare(`SELECT * FROM conduit_instances WHERE code = ? LIMIT 1`).get(code) as ConduitInstance | undefined;
     return entry || null;
 }
 
@@ -64,13 +67,9 @@ export async function lookup(code: string): Promise<{ public_key: string, code: 
  * Checks if the specified code is still a valid entry. If yes, updates the pubkey for
  * said code and returns true. Else, returns false.
  */
-export async function potentiallyUpdate(code: string, pubkey: string): Promise<boolean> {
-    if (!database) throw new Error("Database not loaded yet.");
+export function potentiallyUpdate(code: string, pubkey: string): boolean {
+    if (!codeExists(code)) return false;
 
-    // Check if it already existed.
-    const existed = await database.get(`SELECT COUNT(*) as count FROM conduit_instances WHERE code = ?`, code);
-    if (existed.count === 0) return false;
-
-    await database.run(`UPDATE conduit_instances SET public_key = ? WHERE code = ?`, pubkey, code);
+    db().prepare(`UPDATE conduit_instances SET public_key = ? WHERE code = ?`).run(pubkey, code);
     return true;
 }

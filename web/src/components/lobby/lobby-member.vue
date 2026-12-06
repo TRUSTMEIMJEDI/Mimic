@@ -37,42 +37,41 @@
 </template>
 
 <script lang="ts">
-    import Vue from "vue";
-    import { Component, Prop } from "vue-property-decorator";
-    import { LobbyMember } from "./lobby";
-    import { POSITION_NAMES, roleImage as constantRoleImage } from "../../constants";
-    import Root from "../root/root";
+    import { defineComponent, type PropType } from "vue";
+    import type { LobbyMember } from "./lobby";
+    import { POSITION_NAMES, roleImage } from "../../constants";
+    import { rootOf } from "../root/root-api";
 
-    @Component
-    export default class LobbyMemberComponent extends Vue {
-        $root: Root;
+    export default defineComponent({
+        props: {
+            member: { type: Object as PropType<LobbyMember>, required: true },
+            showPositions: { type: Boolean, default: false },
+            showModeration: { type: Boolean, default: false }
+        },
 
-        @Prop()
-        member: LobbyMember;
+        emits: ["promote", "invite", "kick", "roles"],
 
-        @Prop()
-        showPositions: boolean;
+        computed: {
+            summonerIcon(): string {
+                return `https://ddragon.leagueoflegends.com/cdn/${rootOf(this).ddragonVersion}/img/profileicon/${this.member.summoner.profileIconId}.png`;
+            },
 
-        @Prop()
-        showModeration: boolean;
+            positions(): string {
+                const [first, second] = [this.member.firstPositionPreference, this.member.secondPositionPreference];
+                if (first === second && first === "UNSELECTED") return "<i>No Roles Selected</i>";
+                if (first !== "FILL") {
+                    return POSITION_NAMES[first] + " - " + (second === "UNSELECTED" ? "<i>Empty</i>" : POSITION_NAMES[second]);
+                }
 
-        get summonerIcon(): string {
-            return `https://ddragon.leagueoflegends.com/cdn/${this.$root.ddragonVersion}/img/profileicon/${this.member.summoner.profileIconId}.png`;
-        }
-
-        get positions(): string {
-            const [first, second] = [this.member.firstPositionPreference, this.member.secondPositionPreference];
-            if (first === second && first === "UNSELECTED") return "<i>No Roles Selected</i>";
-            if (first !== "FILL") {
-                return POSITION_NAMES[first] + " - " + (second === "UNSELECTED" ? "<i>Empty</i>" : POSITION_NAMES[second]);
+                return "Fill";
             }
+        },
 
-            return "Fill";
+        methods: {
+            // Import the roleImage helper from constants.
+            roleImage
         }
-
-        // Import the roleImage helper from constants.
-        roleImage = constantRoleImage;
-    }
+    });
 </script>
 
 <style lang="stylus" scoped>

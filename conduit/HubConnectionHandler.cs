@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Web;
-using WebSocketSharp;
 
 namespace Conduit
 {
@@ -13,7 +12,7 @@ namespace Conduit
      */
     class HubConnectionHandler
     {
-        private WebSocket socket;
+        private WebSocketConnection socket;
         private LeagueConnection league;
         private Dictionary<string, MobileConnectionHandler> connections = new Dictionary<string, MobileConnectionHandler>();
 
@@ -25,14 +24,14 @@ namespace Conduit
             this.league = league;
 
             // Pass parameters in the URL.
-            socket = new WebSocket(
+            socket = new WebSocketConnection(
                 Program.HUB_WS
                     + "?token=" + HttpUtility.UrlEncode(Persistence.GetHubToken())
                     + "&publicKey=" + HttpUtility.UrlEncode(CryptoHelpers.ExportPublicKey())
             );
 
             socket.OnMessage += HandleMessage;
-            socket.OnClose += (sender, ev) =>
+            socket.OnClose += () =>
             {
                 // Invoke the close handler unless we explicitly triggered this closure.
                 // Note that we invoke the event handler and close ourselves as well.
@@ -58,7 +57,7 @@ namespace Conduit
             hasClosed = true;
 
             // Close socket.
-            if (socket.ReadyState == WebSocketState.Open) socket.Close();
+            socket.Close();
 
             // Call destructors for mobile connections.
             foreach (var connection in connections.Values) connection.OnClose();
@@ -71,11 +70,12 @@ namespace Conduit
             connections = null;
         }
 
-        private void HandleMessage(object sender, MessageEventArgs ev)
+        private void HandleMessage(string data)
         {
-            if (!ev.IsText) return;
+            // Messages can still arrive while we are closing.
+            if (hasClosed) return;
 
-            dynamic contents = SimpleJson.DeserializeObject(ev.Data);
+            dynamic contents = SimpleJson.DeserializeObject(data);
             if (!(contents is JsonArray)) return;
 
             // We got a new connection!
@@ -85,7 +85,7 @@ namespace Conduit
 
                 connections.Add(contents[1], new MobileConnectionHandler(league, msg =>
                 {
-                    socket.Send("[" + (long) RiftOpcode.Reply + ",\"" + contents[1] + "\"," + msg + "]");
+                    socket?.Send("[" + (long) RiftOpcode.Reply + ",\"" + contents[1] + "\"," + msg + "]");
                 }));
             }
             else if (contents[0] == (long) RiftOpcode.Message)

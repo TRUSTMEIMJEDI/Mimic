@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 
 namespace Conduit
 {
@@ -8,34 +8,34 @@ namespace Conduit
     public partial class App : System.Windows.Application
     {
         private NotifyIcon icon;
-        private MenuItem codeMenuItem;
+        private ToolStripMenuItem codeMenuItem;
         private ConnectionManager manager;
 
         public App()
         {
-            codeMenuItem = new MenuItem
+            codeMenuItem = new ToolStripMenuItem
             {
                 Enabled = false
             };
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add(new ToolStripMenuItem(Program.APP_NAME + " " + Program.VERSION)
+            {
+                Enabled = false
+            });
+            menu.Items.Add(codeMenuItem);
+            menu.Items.Add(new ToolStripMenuItem("Settings", null, (sender, ev) =>
+            {
+                new AboutWindow().Show();
+            }));
+            menu.Items.Add(new ToolStripMenuItem("Quit", null, (a, b) => Shutdown()));
 
             icon = new NotifyIcon
             {
                 Text = "Mimic Conduit",
                 Icon = Conduit.Properties.Resources.mimic,
                 Visible = true,
-                ContextMenu = new ContextMenu(new []
-                {
-                    new MenuItem(Program.APP_NAME + " " + Program.VERSION)
-                    {
-                        Enabled = false
-                    },
-                    codeMenuItem,
-                    new MenuItem("Settings", (sender, ev) =>
-                    {
-                        new AboutWindow().Show();
-                    }),
-                    new MenuItem("Quit", (a, b) => Shutdown())
-                })
+                ContextMenuStrip = menu
             };
 
             icon.Click += (a, b) =>
@@ -49,6 +49,9 @@ namespace Conduit
             {
                 new AboutWindow().Show();
             };
+
+            // Remove the tray icon right away when quitting, instead of leaving it until the user hovers over it.
+            Exit += (a, b) => icon.Dispose();
 
             manager = new ConnectionManager(this);
             Persistence.OnHubCodeChanged += UpdateCodeMenuItemText;
@@ -66,6 +69,13 @@ namespace Conduit
          */
         private void UpdateCodeMenuItemText()
         {
+            // The code can change from a background thread, but the menu belongs to the UI thread.
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.Invoke(UpdateCodeMenuItemText);
+                return;
+            }
+
             var code = Persistence.GetHubCode();
             if (code == null)
             {
