@@ -39,6 +39,7 @@ export interface ChampSelectAction {
     actorCellId: number;
     championId: number;
     completed: boolean;
+    isInProgress?: boolean; // present in current clients
     type: "ban" | "pick" | "ten_bans_reveal"; // might be more types, only these two are used in conventional queues
 }
 
@@ -70,7 +71,8 @@ export interface ChampSelectState {
     };
 
     benchEnabled: boolean;
-    benchChampionIds: number[];
+    benchChampions?: { championId: number }[]; // current clients
+    benchChampionIds?: number[]; // older clients
 }
 
 export interface GameflowState {
