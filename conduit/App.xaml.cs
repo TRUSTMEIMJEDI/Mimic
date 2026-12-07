@@ -9,6 +9,7 @@ namespace Conduit
     {
         private NotifyIcon icon;
         private ToolStripMenuItem codeMenuItem;
+        private ToolStripMenuItem leagueMenuItem;
         private ConnectionManager manager;
         private AboutWindow aboutWindow;
         private DebugWindow debugWindow;
@@ -20,11 +21,17 @@ namespace Conduit
                 Enabled = false
             };
 
+            leagueMenuItem = new ToolStripMenuItem
+            {
+                Enabled = false
+            };
+
             var menu = new ContextMenuStrip();
             menu.Items.Add(new ToolStripMenuItem(Program.APP_NAME + " " + Program.VERSION)
             {
                 Enabled = false
             });
+            menu.Items.Add(leagueMenuItem);
             menu.Items.Add(codeMenuItem);
             menu.Items.Add(new ToolStripMenuItem("Connect a phone / Settings", null, (sender, ev) =>
             {
@@ -60,6 +67,8 @@ namespace Conduit
             Exit += (a, b) => icon.Dispose();
 
             manager = new ConnectionManager(this);
+            manager.StatusChanged += () => Dispatcher.BeginInvoke(new System.Action(UpdateLeagueMenuItem));
+            UpdateLeagueMenuItem();
             WebServer.Start(manager.Relay);
             codeMenuItem.Text = "Access Code: " + Persistence.GetAccessCode();
 
@@ -68,6 +77,16 @@ namespace Conduit
             {
                 ShowNotification("Mimic will run in the background. Click this notification or the Mimic icon in the system tray for more information and how to connect from your phone.");
             }
+        }
+
+        /**
+         * Shows in the tray menu whether we are connected to League.
+         */
+        private void UpdateLeagueMenuItem()
+        {
+            leagueMenuItem.Text = manager.IsLeagueRunning ? "League: connected"
+                : manager.LeagueStatus == LeagueUtils.ADMIN_PROBLEM ? "League: run Conduit as administrator"
+                : "League: waiting";
         }
 
         /**

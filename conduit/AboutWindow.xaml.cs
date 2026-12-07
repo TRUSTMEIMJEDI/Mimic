@@ -68,7 +68,9 @@ namespace Conduit
         {
             var leagueRunning = manager.IsLeagueRunning;
             LeagueDot.Fill = leagueRunning ? ACTIVE : INACTIVE;
-            LeagueText.Text = leagueRunning ? "League client is running" : "League client is not running";
+            LeagueText.Text = leagueRunning ? "League client is running"
+                : manager.LeagueStatus == LeagueUtils.ADMIN_PROBLEM ? manager.LeagueStatus
+                : "League client is not running";
 
             var phones = manager.Relay.PhoneCount;
             PhonesDot.Fill = phones > 0 ? ACTIVE : INACTIVE;

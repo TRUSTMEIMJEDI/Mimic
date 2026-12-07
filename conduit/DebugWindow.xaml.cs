@@ -69,10 +69,11 @@ namespace Conduit
             // Status
             SetStatus(ServerDot, ServerValue, url != null ? ACTIVE : ERROR,
                 url != null ? "Serving the phone page on port " + WebServer.PORT : "Not running: " + (WebServer.Error ?? "see the log"));
+            var leagueStatus = manager.LeagueStatus;
             SetStatus(LeagueDot, LeagueValue, leagueDetected ? ACTIVE : INACTIVE,
                 leagueDetected ? "Running" : "Not running");
-            SetStatus(LcuDot, LcuValue, leagueConnected ? ACTIVE : leagueDetected ? WAITING : INACTIVE,
-                leagueConnected ? "Connected" : leagueDetected ? "Connecting…" : "Not connected");
+            SetStatus(LcuDot, LcuValue, leagueConnected ? ACTIVE : leagueStatus == LeagueUtils.ADMIN_PROBLEM ? ERROR : leagueDetected ? WAITING : INACTIVE,
+                leagueConnected ? "Connected" : leagueDetected ? leagueStatus : "Not connected");
             SetStatus(PhonesDot, PhonesValue, phones.Count > 0 ? ACTIVE : INACTIVE,
                 phones.Count == 0 ? "None connected" : phones.Count == 1 ? "1 connected" : phones.Count + " connected");
 
@@ -85,7 +86,7 @@ namespace Conduit
             SetText(OtherAddressesValue, others.Length > 0 ? string.Join(", ", others) : "None");
 
             RenderPhones(phones);
-            TroubleshootingText.Text = GetTroubleshooting(url, leagueDetected, leagueConnected, phones.Count);
+            TroubleshootingText.Text = GetTroubleshooting(url, leagueDetected, leagueConnected, leagueStatus, phones.Count);
             RenderLog();
         }
 
@@ -159,7 +160,7 @@ namespace Conduit
         /**
          * One paragraph about the first thing that stands between the user and a working phone.
          */
-        private static string GetTroubleshooting(string url, bool leagueDetected, bool leagueConnected, int phones)
+        private static string GetTroubleshooting(string url, bool leagueDetected, bool leagueConnected, string leagueStatus, int phones)
         {
             if (url == null)
                 return "Mimic could not start the web server your phone connects to (" + (WebServer.Error ?? "see the log").TrimEnd('.') + "). "
@@ -167,6 +168,9 @@ namespace Conduit
             if (!leagueDetected)
                 return "Start League of Legends and log in. Phones can only connect while the League client is open. "
                        + "If League runs as administrator, run Mimic as administrator too.";
+            if (leagueStatus == LeagueUtils.ADMIN_PROBLEM)
+                return "League is running as administrator, so Conduit cannot read how to connect to it. "
+                       + "Quit Conduit from the tray and start it again with right click, Run as administrator. Or start League normally.";
             if (!leagueConnected)
                 return "League is running and Mimic is connecting to it. This takes a few seconds while the client starts; Mimic retries on its own.";
             if (phones == 0)

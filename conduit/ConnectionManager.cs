@@ -14,7 +14,7 @@ namespace Conduit
         public LocalRelay Relay { get; }
 
         /**
-         * Raised (on a background thread) when League starts or stops, or a phone connects or disconnects.
+         * Raised (on a background thread) when League starts or stops, its status changes, or a phone connects or disconnects.
          */
         public event Action StatusChanged;
 
@@ -25,11 +25,17 @@ namespace Conduit
          */
         public bool IsLeagueDetected => league.IsDetected;
 
+        /**
+         * What we are doing about League, in words, e.g. why we cannot connect to it.
+         */
+        public string LeagueStatus => league.Status;
+
         public ConnectionManager(App app)
         {
             league = new LeagueConnection();
             Relay = new LocalRelay(league);
             Relay.PhonesChanged += () => StatusChanged?.Invoke();
+            league.StatusChanged += () => StatusChanged?.Invoke();
 
             league.OnConnected += () =>
             {
