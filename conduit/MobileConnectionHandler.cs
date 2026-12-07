@@ -119,10 +119,16 @@ namespace Conduit
                             this.SendRaw("[" + (long)MobileOpcode.SecretResponse + "," + result.ToString().ToLower() + "]");
                         });
 
+                        // Stop this thread's dispatcher once the prompt is gone. Otherwise the thread lives
+                        // forever and keeps Conduit running after Quit.
+                        window.Closed += (s, e) => window.Dispatcher.InvokeShutdown();
+
                         window.Show();
                         window.Focus();
                         Dispatcher.Run();
                     });
+                    // A prompt still open must not keep Conduit alive either.
+                    promptThread.IsBackground = true;
                     promptThread.SetApartmentState(ApartmentState.STA);
                     promptThread.Start();
                 }
