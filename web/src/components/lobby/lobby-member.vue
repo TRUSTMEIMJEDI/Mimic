@@ -2,36 +2,51 @@
     <div class="lobby-member">
         <div class="left">
             <img :src="summonerIcon">
-            <div class="texts">
-                <span>
-                    <i v-if="member.isLeader" class="ion-ribbon-b"></i>
-                    {{ member.summoner.displayName }}
-                </span>
-
-                <!-- Positions subtitle. Only shown for other players. -->
-                <span class="positions" v-if="showPositions && !member.isLocalMember" v-html="positions"></span>
-            </div>
+            <span class="name">
+                <i v-if="member.isLeader" class="ion-ribbon-b"></i>
+                {{ member.summoner.displayName }}
+            </span>
         </div>
 
-        <div class="right" v-if="showModeration && !member.isLocalMember">
-            <i class="ion-ribbon-a" @click="$emit('promote')"></i>
-            <i :class="member.allowedInviteOthers ? 'ion-person-add' : 'ion-person'" @click="$emit('invite')"></i>
-            <i class="ion-close-circled" @click="$emit('kick')"></i>
-        </div>
+        <div class="right">
+            <!-- Your own roles open the role picker. -->
+            <template v-if="showPositions && member.isLocalMember">
+                <highlightable>
+                    <img
+                        class="role"
+                        @click="$emit('roles', true)"
+                        :src="roleImage(member.firstPositionPreference)">
+                </highlightable>
 
-        <div class="right" v-if="showPositions && member.isLocalMember">
-            <highlightable>
-                <img
-                    @click="$emit('roles', true)"
-                    :src="roleImage(member.firstPositionPreference)">
-            </highlightable>
+                <highlightable>
+                    <img
+                        class="role"
+                        v-if="member.firstPositionPreference !== 'FILL'"
+                        @click="$emit('roles', false)"
+                        :src="roleImage(member.secondPositionPreference)">
+                </highlightable>
+            </template>
 
-            <highlightable>
+            <!-- Teammates' roles are shown the same way, but read only. -->
+            <template v-if="showPositions && !member.isLocalMember">
+                <img class="role" :src="roleImage(member.firstPositionPreference)" :title="positionName(member.firstPositionPreference)">
                 <img
+                    class="role"
                     v-if="member.firstPositionPreference !== 'FILL'"
-                    @click="$emit('roles', false)"
-                    :src="roleImage(member.secondPositionPreference)">
-            </highlightable>
+                    :src="roleImage(member.secondPositionPreference)"
+                    :title="positionName(member.secondPositionPreference)">
+            </template>
+
+            <template v-if="showModeration && !member.isLocalMember">
+                <!-- Gray crown: make this player the party owner. -->
+                <i class="ion-ribbon-a promote" title="Make party owner" @click="$emit('promote')"></i>
+                <!-- Whether this player may invite others; gold while they may. -->
+                <i
+                    :class="[member.allowedInviteOthers ? 'ion-person-add' : 'ion-person', 'invite-permission', { allowed: member.allowedInviteOthers }]"
+                    :title="member.allowedInviteOthers ? 'Can invite others (tap to stop)' : 'Allow inviting others'"
+                    @click="$emit('invite')"></i>
+                <i class="ion-close-circled" title="Kick from the lobby" @click="$emit('kick')"></i>
+            </template>
         </div>
     </div>
 </template>
@@ -54,20 +69,14 @@
         computed: {
             summonerIcon(): string {
                 return `https://ddragon.leagueoflegends.com/cdn/${rootOf(this).ddragonVersion}/img/profileicon/${this.member.summoner.profileIconId}.png`;
-            },
-
-            positions(): string {
-                const [first, second] = [this.member.firstPositionPreference, this.member.secondPositionPreference];
-                if (first === second && first === "UNSELECTED") return "<i>No Roles Selected</i>";
-                if (first !== "FILL") {
-                    return POSITION_NAMES[first] + " - " + (second === "UNSELECTED" ? "<i>Empty</i>" : POSITION_NAMES[second]);
-                }
-
-                return "Fill";
             }
         },
 
         methods: {
+            positionName(role: string): string {
+                return POSITION_NAMES[role] || "No role";
+            },
+
             // Import the roleImage helper from constants.
             roleImage
         }
@@ -88,45 +97,52 @@
             display flex
             flex-direction row
             align-items center
+            flex 1
+            min-width 0
 
         .left img
+            flex-shrink 0
             box-sizing border-box
             width 110px
             height 110px
             border-radius 50%
             border 3px solid #ae8939
 
-        .left .texts
-            display flex
-            flex-direction column
-            justify-content center
-            align-items space-between
-
-        .left span
+        .name
             margin-left 20px
             color white
             font-size 56px
+            white-space nowrap
+            overflow hidden
+            text-overflow ellipsis
 
-            &.positions
-                color #fffaef
-                font-size 36px
-
-        .left span i
+        .name i
             color #f0e6d3
             margin-right 4px
 
         .right
             display flex
             flex-direction row
-            justify-content center
+            align-items center
+            flex-shrink 0
+            margin-left 12px
             color white
             font-size 70px
 
         .right i
-            margin 20px
+            margin 20px 14px
 
-        .right img
+            &.promote
+                color #a09b8c // gray, so it reads apart from the leader's gold crown
+
+            &.invite-permission
+                color #a09b8c
+
+                &.allowed
+                    color #c8aa6e
+
+        .right img.role
             width 85px
             height 85px
-            margin 0 15px
+            margin 0 10px
 </style>

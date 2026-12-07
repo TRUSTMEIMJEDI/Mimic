@@ -140,10 +140,22 @@
         justify-content space-between
         border-bottom 1px solid rgba(240, 230, 210, 0.5)
 
-        .info
+        // Takes the space left of Leave; long queue and map names end in "…" instead of
+        // pushing Leave off screen.
+        & > .info
+            flex 1
+            min-width 0
             display flex
             flex-direction column
             white-space nowrap
+
+            span
+                overflow hidden
+                text-overflow ellipsis
+
+        & > .highlightable
+            flex-shrink 0
+            margin-left 20px
 
         .header
             color #f0e6d3
