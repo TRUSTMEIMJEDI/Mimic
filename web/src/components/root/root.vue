@@ -1,5 +1,6 @@
 <template>
-    <div style="height: 100%">
+    <!-- Vue 3 mounts inside #root (Vue 2 replaced it), whose flex centering would shrink this to its content: fill it. -->
+    <div style="height: 100%; width: 100%">
         <div v-if="!connected || !peerVersion" class="intro">
             <!-- TODO -->
             <socket-state
