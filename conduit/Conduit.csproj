@@ -16,7 +16,7 @@
     <Description>Desktop application that allows Mimic to communicate with your League client.</Description>
     <Company>Thijs Molendijk (molenzwiebel)</Company>
     <Copyright>Copyright © Thijs Molendijk 2017-2019</Copyright>
-    <Version>3.0.0</Version>
+    <Version>3.1.0</Version>
 
     <!-- Keep the existing code style: explicit usings, no nullable annotations. -->
     <ImplicitUsings>disable</ImplicitUsings>

@@ -5,7 +5,7 @@ namespace Conduit
     class Program
     {
         public static string APP_NAME = "Mimic Conduit";
-        public static string VERSION = "3.0.0";
+        public static string VERSION = "3.1.0";
 
         private static App _instance;
 
