@@ -54,4 +54,25 @@
     <PackageReference Include="System.Resources.Extensions" Version="11.0.0" />
   </ItemGroup>
 
+  <!--
+    The phone UI (../web) is embedded in the exe and served on the local network by WebServer.cs.
+    Release builds rebuild it first (needs Node.js; pass -p:SkipWebBuild=true to embed the existing
+    ../web/dist as is). Without a ../web/dist, the exe has no phone page to serve.
+  -->
+  <PropertyGroup>
+    <WebDir>$(MSBuildThisFileDirectory)..\web\</WebDir>
+  </PropertyGroup>
+
+  <Target Name="BuildWebInterface" BeforeTargets="BeforeBuild" Condition="'$(Configuration)' == 'Release' And '$(SkipWebBuild)' != 'true'">
+    <Exec Command="npm run build" WorkingDirectory="$(WebDir)" />
+  </Target>
+
+  <Target Name="EmbedWebInterface" BeforeTargets="BeforeBuild" AfterTargets="BuildWebInterface">
+    <ItemGroup>
+      <WebFile Include="$(WebDir)dist\**\*" />
+      <EmbeddedResource Include="@(WebFile)" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+    </ItemGroup>
+    <Warning Condition="'@(WebFile)' == ''" Text="../web/dist is missing: the web interface will not be embedded. Run 'npm run build' in ../web." />
+  </Target>
+
 </Project>

@@ -10,6 +10,7 @@ namespace Conduit
         private NotifyIcon icon;
         private ToolStripMenuItem codeMenuItem;
         private ConnectionManager manager;
+        private AboutWindow aboutWindow;
 
         public App()
         {
@@ -24,9 +25,9 @@ namespace Conduit
                 Enabled = false
             });
             menu.Items.Add(codeMenuItem);
-            menu.Items.Add(new ToolStripMenuItem("Settings", null, (sender, ev) =>
+            menu.Items.Add(new ToolStripMenuItem("Connect a phone / Settings", null, (sender, ev) =>
             {
-                new AboutWindow().Show();
+                ShowAboutWindow();
             }));
             menu.Items.Add(new ToolStripMenuItem("Quit", null, (a, b) => Shutdown()));
 
@@ -42,20 +43,20 @@ namespace Conduit
             {
                 // Only open about if left mouse is used (otherwise right clicking opens both context menu and about).
                 if (b is MouseEventArgs args && args.Button == MouseButtons.Left)
-                    new AboutWindow().Show();
+                    ShowAboutWindow();
             };
 
             icon.BalloonTipClicked += (a, b) =>
             {
-                new AboutWindow().Show();
+                ShowAboutWindow();
             };
 
             // Remove the tray icon right away when quitting, instead of leaving it until the user hovers over it.
             Exit += (a, b) => icon.Dispose();
 
             manager = new ConnectionManager(this);
-            Persistence.OnHubCodeChanged += UpdateCodeMenuItemText;
-            UpdateCodeMenuItemText();
+            WebServer.Start(manager.Relay);
+            codeMenuItem.Text = "Access Code: " + Persistence.GetAccessCode();
 
             // Unless we automatically launched at startup, display a bubble with info.
             if (!Persistence.LaunchesAtStartup())
@@ -65,26 +66,19 @@ namespace Conduit
         }
 
         /**
-         * Updates the code menu item with the current code, if it has changed.
+         * Opens the connection details window, or brings it to the front if it is already open.
          */
-        private void UpdateCodeMenuItemText()
+        private void ShowAboutWindow()
         {
-            // The code can change from a background thread, but the menu belongs to the UI thread.
-            if (!Dispatcher.CheckAccess())
+            if (aboutWindow == null)
             {
-                Dispatcher.Invoke(UpdateCodeMenuItemText);
-                return;
+                aboutWindow = new AboutWindow(manager);
+                aboutWindow.Closed += (sender, e) => aboutWindow = null;
+                aboutWindow.Show();
             }
 
-            var code = Persistence.GetHubCode();
-            if (code == null)
-            {
-                codeMenuItem.Text = "Start League to generate an access code!";
-            }
-            else
-            {
-                codeMenuItem.Text = "Access Code: " + code;
-            }
+            if (aboutWindow.WindowState == System.Windows.WindowState.Minimized) aboutWindow.WindowState = System.Windows.WindowState.Normal;
+            aboutWindow.Activate();
         }
 
         /**

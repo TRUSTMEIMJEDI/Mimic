@@ -1,8 +1,9 @@
 import { markRaw, reactive } from "vue";
 import { getDeviceDescription, getDeviceID } from "@/util/device";
 
-// Can be overridden (e.g. to a local Rift for development) with the VITE_RIFT_URL environment variable.
-const RIFT_URL: string = import.meta.env.VITE_RIFT_URL || "wss://rift.mimic.lol";
+// Conduit serves this page and relays the connection itself, so connect back to wherever the page came from.
+// Can be overridden (e.g. to a Rift for development) with the VITE_RIFT_URL environment variable.
+const RIFT_URL: string = import.meta.env.VITE_RIFT_URL || (location.protocol === "https:" ? "wss://" : "ws://") + location.host;
 
 /**
  * WebSocket-esque class that handles messaging with Conduit through rift.

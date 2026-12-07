@@ -10,14 +10,17 @@ using System.Xml.Serialization;
 namespace Conduit
 {
     /**
-     * Class responsible for handling filesystem persistence. In particular, this stores our JWT and keypairs.
+     * Class responsible for handling filesystem persistence. In particular, this stores our access code and keypairs.
      */
     class Persistence
     {
         public static string DATA_DIRECTORY = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mimic");
-        public static event Action OnHubCodeChanged;
 
-        private static readonly string HUB_TOKEN_PATH = Path.Combine(DATA_DIRECTORY, "token");
+        // Left by older versions that connected through Rift. Only read, to keep the same access code.
+        private static readonly string RIFT_TOKEN_PATH = Path.Combine(DATA_DIRECTORY, "token");
+        private static readonly string CODE_PATH = Path.Combine(DATA_DIRECTORY, "code");
+        private static readonly object CODE_LOCK = new object();
+        private static string accessCode;
         private static readonly string KEYPAIR_PATH = Path.Combine(DATA_DIRECTORY, "keys");
         private static readonly string DEVICES_PATH = Path.Combine(DATA_DIRECTORY, "devices");
         private static readonly RegistryKey BOOT_KEY = Registry.CurrentUser.OpenSubKey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run", true);
@@ -29,47 +32,62 @@ namespace Conduit
         }
 
         /**
-         * Returns the stored hub token for this computer, or null if none are found.
+         * Returns the code a phone enters (or gets from the QR code) to connect to this computer.
+         * Made once and kept. A computer that used Rift before keeps the code Rift gave it.
          */
-        public static string GetHubToken()
+        public static string GetAccessCode()
+        {
+            lock (CODE_LOCK)
+            {
+                if (accessCode != null) return accessCode;
+
+                try
+                {
+                    if (File.Exists(CODE_PATH))
+                    {
+                        var stored = File.ReadAllText(CODE_PATH).Trim();
+                        if (stored.Length == 6 && stored.All(char.IsDigit)) return accessCode = stored;
+                    }
+                }
+                catch
+                {
+                    // Unreadable, make a new one below.
+                }
+
+                var code = CodeFromRiftToken() ?? RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+                try
+                {
+                    File.WriteAllText(CODE_PATH, code);
+                }
+                catch
+                {
+                    // Keep using it for this run; a new one is made next start if it could not be saved.
+                }
+
+                return accessCode = code;
+            }
+        }
+
+        /**
+         * The code inside the JWT that Rift gave this computer, if it ever connected to Rift.
+         */
+        private static string CodeFromRiftToken()
         {
             try
             {
-                if (!File.Exists(HUB_TOKEN_PATH)) return null;
-                return File.ReadAllText(HUB_TOKEN_PATH);
+                if (!File.Exists(RIFT_TOKEN_PATH)) return null;
+
+                var base64Json = File.ReadAllText(RIFT_TOKEN_PATH).Split('.')[1].Replace('-', '+').Replace('_', '/');
+
+                // JWTs are stored without padding =s.
+                var jsonContents = Encoding.UTF8.GetString(Convert.FromBase64String(base64Json.PadRight(4 * ((base64Json.Length + 3) / 4), '=')));
+                string code = SimpleJson.DeserializeObject<dynamic>(jsonContents)["code"];
+                return code != null && code.Length == 6 && code.All(char.IsDigit) ? code : null;
             }
             catch
             {
-                // If we have an error, just ignore it and return null.
                 return null;
             }
-        }
-
-        /**
-         * Returns the code that needs to be entered on the mobile interface to connect to this
-         * phone. Returns null if no token is received yet.
-         */
-        public static string GetHubCode()
-        {
-            var token = GetHubToken();
-            if (token == null) return null;
-
-            var base64Json = token.Split('.')[1];
-
-            // We need to pad to the nearest multiple of 4 here since jwts are stored without padding =s.
-            var jsonContents = Encoding.UTF8.GetString(Convert.FromBase64String(base64Json.PadRight(4 * ((base64Json.Length + 3) / 4), '=')));
-            return SimpleJson.DeserializeObject<dynamic>(jsonContents)["code"];
-        }
-
-        /**
-         * Writes the specified new hub JWT to storage.
-         */
-        public static void SetHubToken(string token)
-        {
-            File.WriteAllText(HUB_TOKEN_PATH, token);
-
-            // Invoke listeners
-            OnHubCodeChanged?.Invoke();
         }
 
         /**
