@@ -12,9 +12,12 @@
             @spell="(pickingSummonerSpell = true, pickingFirstSummonerSpell = $event)"
             @expand="pickingChampion = true"
             @runes="showingRuneOverlay = true"
+            @pages="showingRunePages = true"
             @bench="showingBench = true"
             @skins="pickingSkin = true">
         </player-settings>
+        <rune-pages :state="state" :show="showingRunePages" @close="showingRunePages = false"
+                    @edit="(showingRunePages = false, showingRuneOverlay = true)"></rune-pages>
         <rune-editor :show="showingRuneOverlay" @close="showingRuneOverlay = false"></rune-editor>
 
     </div>

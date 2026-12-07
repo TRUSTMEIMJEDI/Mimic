@@ -17,9 +17,11 @@
         </div>
 
         <div class="runes">
-            <select class="league" @change="champSelect.selectRunePage($event)">
-                <option :value="rune.id" :selected="rune.isActive" v-for="rune in champSelect.runePages" :key="rune.id">{{ rune.name }}</option>
-            </select>
+            <!-- Opens the list of suggested and saved pages. -->
+            <a class="rune-page-button" @click="$emit('pages')">
+                <span class="rune-page-name">{{ currentRunePageName }}</span>
+                <i class="ion-chevron-down"></i>
+            </a>
 
             <div class="circular-button" @click="$emit('runes')"><i class="ion-edit"></i></div>
         </div>
@@ -114,8 +116,32 @@
         flex-direction row
         align-items center
 
-        select
+        .rune-page-button
             flex 1
+            min-width 0
+            height 90px
+            box-sizing border-box
+            display flex
+            align-items center
+            padding 0 20px
+            border 2px solid #785a28
+            background-color rgba(1, 10, 19, 0.8)
+            color #f0e6d2
+            font-family LoL Body
+            font-size 40px
+
+            &:active
+                opacity 0.7
+
+            .rune-page-name
+                flex 1
+                overflow hidden
+                text-overflow ellipsis
+                white-space nowrap
+
+            i
+                margin-left 15px
+                color #c8aa6e
 
         .circular-button
             flex 0 90px

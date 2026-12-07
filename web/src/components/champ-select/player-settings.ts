@@ -10,7 +10,7 @@ export default defineComponent({
         state: { type: Object as PropType<ChampSelectState>, required: true }
     },
 
-    emits: ["spell", "expand", "runes", "bench", "skins"],
+    emits: ["spell", "expand", "runes", "pages", "bench", "skins"],
 
     data() {
         return {
@@ -25,6 +25,14 @@ export default defineComponent({
 
         champSelect(): ChampSelectApi {
             return champSelectOf(this);
+        },
+
+        /**
+         * @returns the name of the rune page in use
+         */
+        currentRunePageName(): string {
+            const current = this.champSelect.currentRunePage;
+            return current ? current.name : "Rune pages";
         },
 
         /**

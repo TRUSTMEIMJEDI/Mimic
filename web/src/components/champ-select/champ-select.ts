@@ -8,6 +8,7 @@ import PlayerSettings from "./player-settings.vue";
 import SummonerPicker from "./summoner-picker.vue";
 import ChampionPicker from "./champion-picker.vue";
 import RuneEditor from "./rune-editor.vue";
+import RunePages from "./rune-pages.vue";
 import Bench from "./bench.vue";
 import SkinPicker from "./skin-picker.vue";
 
@@ -105,6 +106,7 @@ export interface RunePage {
     primaryStyleId: number; // -1 if not selected
     subStyleId: number; // -1 if not selected
     selectedPerkIds: number[]; // 0 or not included if not selected
+    isTemporary?: boolean; // a page the client made from a suggestion; doesn't use a saved page slot
 }
 
 export interface SkinItem {
@@ -141,6 +143,7 @@ export interface ChampSelectApi {
     getActions(member: ChampSelectMember, future?: boolean): ChampSelectAction | null;
     getMember(cellId: number): ChampSelectMember;
     selectRunePage(event: Event): void;
+    useRunePage(id: number): void;
     loadStatic(filename: string): Promise<any>;
 }
 
@@ -153,6 +156,7 @@ export default defineComponent({
         SummonerPicker,
         ChampionPicker,
         RuneEditor,
+        RunePages,
         Bench,
         SkinPicker
     },
@@ -183,6 +187,7 @@ export default defineComponent({
 
             // Information for the rune editor.
             showingRuneOverlay: false,
+            showingRunePages: false,
 
             // Information for the reroll bench.
             showingBench: false,
@@ -420,7 +425,13 @@ export default defineComponent({
          * Selects the specified rune page, by setting its `current` property to true and calling the collections backend.
          */
         selectRunePage(event: Event) {
-            const id = +(event.target as HTMLSelectElement).value;
+            this.useRunePage(+(event.target as HTMLSelectElement).value);
+        },
+
+        /**
+         * Makes the rune page with the specified id the current one.
+         */
+        useRunePage(id: number) {
             this.runePages.forEach(r => r.isActive = r.id === id);
             this.root.request("/lol-perks/v1/currentpage", "PUT", "" + id);
         },
