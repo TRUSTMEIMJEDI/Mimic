@@ -2,13 +2,15 @@ import { defineComponent, type PropType } from "vue";
 import { rootOf, type RootApi } from "../root/root-api";
 import type { InvitationMetadata, LobbyState } from "./lobby";
 import { riotId, type SummonerNameFields } from "@/util/summoner";
+import { excludedInviteIds, invitableFriends, type ChatFriend, type InviteRow } from "./invite-friends";
 
 interface InvitationSuggestion extends SummonerNameFields {
     summonerId: number;
 }
 
 /**
- * Overlay that shows the pending invites for the lobby and allows inviting more people.
+ * Overlay that shows the pending invites for the lobby and allows inviting online friends,
+ * players the client suggests, and anyone by Riot ID.
  */
 export default defineComponent({
     props: {
@@ -21,13 +23,28 @@ export default defineComponent({
     data() {
         return {
             inviteName: "",
-            suggestions: [] as InvitationSuggestion[]
+            friends: [] as ChatFriend[],
+            suggestions: [] as InvitationSuggestion[],
+
+            // Names and icons of suggested players, which the suggestions endpoint only gives an id for.
+            suggestionDetails: {} as { [summonerId: number]: { name: string, iconId: number | null } }
         };
+    },
+
+    watch: {
+        show: {
+            // Friends are loaded each time the overlay opens, so their status is current.
+            handler(show: boolean) {
+                if (show) this.loadFriends();
+            },
+            immediate: true
+        }
     },
 
     mounted() {
         this.root.observe("/lol-suggested-players/v1/suggested-players", result => {
-            this.suggestions = result.status === 200 ? result.content : [];
+            this.suggestions = result.status === 200 && Array.isArray(result.content) ? result.content : [];
+            this.loadSuggestionDetails();
         });
 
         const field = this.$refs.inviteField as HTMLInputElement;
@@ -47,10 +64,74 @@ export default defineComponent({
     computed: {
         root(): RootApi {
             return rootOf(this);
+        },
+
+        /**
+         * @returns ids of players already in the lobby or invited, which are not offered again
+         */
+        excludedIds(): number[] {
+            return excludedInviteIds(this.state);
+        },
+
+        /**
+         * @returns friends that are online in League and can be invited, most available first
+         */
+        onlineFriends(): InviteRow[] {
+            return invitableFriends(this.friends, this.excludedIds);
+        },
+
+        /**
+         * @returns suggested players that are not already listed as friends, in the lobby or invited
+         */
+        suggestedRows(): InviteRow[] {
+            const excluded = this.excludedIds.concat(this.onlineFriends.map(x => x.summonerId));
+            return this.suggestions
+                .filter(x => x.summonerId && !excluded.includes(x.summonerId))
+                .map(x => {
+                    const details = this.suggestionDetails[x.summonerId];
+                    return {
+                        summonerId: x.summonerId,
+                        name: details ? details.name : riotId(x, "Loading…"),
+                        iconId: details ? details.iconId : null,
+                        status: ""
+                    };
+                });
         }
     },
 
     methods: {
+        /**
+         * Loads the friend list once. Friends that come online while the overlay is open show up the next time it opens.
+         */
+        async loadFriends() {
+            const result = await this.root.request("/lol-chat/v1/friends");
+            this.friends = result.status === 200 && Array.isArray(result.content) ? result.content : [];
+        },
+
+        /**
+         * Looks up names and profile icons for suggested players we have not resolved yet.
+         */
+        async loadSuggestionDetails() {
+            for (const suggestion of this.suggestions) {
+                const id = suggestion.summonerId;
+                if (!id || this.suggestionDetails[id]) continue;
+
+                const result = await this.root.request("/lol-summoner/v1/summoners/" + id);
+                const summoner = result.status === 200 && result.content ? result.content : null;
+                this.suggestionDetails[id] = {
+                    name: riotId(summoner, riotId(suggestion, "Unknown player")),
+                    iconId: summoner && typeof summoner.profileIconId === "number" ? summoner.profileIconId : null
+                };
+            }
+        },
+
+        /**
+         * @returns the profile icon URL for the specified icon id, or the default icon while it is unknown
+         */
+        profileIcon(iconId: number | null | undefined): string {
+            return `https://ddragon.leagueoflegends.com/cdn/${this.root.ddragonVersion}/img/profileicon/${typeof iconId === "number" ? iconId : 29}.png`;
+        },
+
         /**
          * Invites the summoner with the specified id.
          */
@@ -98,13 +179,6 @@ export default defineComponent({
             // Legacy summoner names (and clients that resolve a full Riot ID by name).
             const result = await this.root.request("/lol-summoner/v1/summoners?name=" + encodeURIComponent(name));
             return result.status === 200 && result.content && result.content.summonerId ? result.content.summonerId : 0;
-        },
-
-        /**
-         * @returns the name to show for the specified suggested player
-         */
-        suggestionName(suggestion: InvitationSuggestion): string {
-            return riotId(suggestion);
         },
 
         /**
