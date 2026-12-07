@@ -1,5 +1,6 @@
 import { defineComponent, type PropType } from "vue";
-import { champSelectOf, type ChampSelectApi, type ChampSelectMember, type ChampSelectState } from "./champ-select";
+import type { ChampSelectApi, ChampSelectMember, ChampSelectState } from "./champ-select";
+import { champSelectOf } from "./champ-select-api";
 import { rootOf, type RootApi } from "../root/root-api";
 import { POSITION_NAMES } from "@/constants";
 
