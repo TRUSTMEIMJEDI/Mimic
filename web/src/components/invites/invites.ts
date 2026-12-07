@@ -1,6 +1,7 @@
 import { defineComponent } from "vue";
 import { rootOf, type RootApi } from "../root/root-api";
 import { normalizeSummoner, type Summoner } from "@/util/summoner";
+import { LatestOnly } from "@/util/latest";
 
 interface Invite {
     invitationId: string;
@@ -21,8 +22,12 @@ export default defineComponent({
     },
 
     mounted() {
+        // Lookups below take a while, so a newer update can finish first. Only the newest one is applied.
+        const latest = new LatestOnly();
         const handleInvitationUpdate = async () => {
+            const token = latest.next();
             const result = await this.root.request("/lol-lobby/v2/received-invitations");
+            if (!latest.isCurrent(token)) return;
 
             if (result.status !== 200) {
                 this.invites = [];
@@ -40,6 +45,9 @@ export default defineComponent({
                 const mapInfo = await this.root.request("/lol-maps/v1/map/" + invite.gameConfig.mapId);
                 invite.mapName = mapInfo.status === 200 ? mapInfo.content.name : "";
             }
+
+            // A newer update started while this one was loading: drop this one so old invites don't come back.
+            if (!latest.isCurrent(token)) return;
 
             this.invites = newInvites;
         };

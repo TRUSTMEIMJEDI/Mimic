@@ -1,4 +1,4 @@
-import { defineComponent } from "vue";
+import { defineComponent, markRaw } from "vue";
 import { rootOf, type Result, type RootApi } from "../root/root-api";
 import { mapBackground, type Role } from "../../constants";
 
@@ -10,6 +10,7 @@ import QuickPlaySlots from "./quick-play/quick-play-slots.vue";
 import type { PlayerSlot } from "./quick-play/slots";
 import type { QueueState } from "../queue/queue";
 import { normalizeSummoner, type Summoner } from "@/util/summoner";
+import { LatestOnly } from "@/util/latest";
 
 /**
  * Represents a member of the lobby. The summoner
@@ -77,7 +78,10 @@ export default defineComponent({
             pickingFirstRole: false,
 
             showingInvites: false,
-            creatingLobby: false
+            creatingLobby: false,
+
+            // Lobby updates load names first, so a newer one can finish earlier. Only the newest is applied.
+            lobbyUpdates: markRaw(new LatestOnly())
         };
     },
 
@@ -158,6 +162,8 @@ export default defineComponent({
          * summoner information, then delegates diff computing to Vue.
          */
         async handleLobbyChange(result: Result) {
+            const token = this.lobbyUpdates.next();
+
             if (result.status !== 200) {
                 this.state = null;
                 this.creatingLobby = false;
@@ -184,6 +190,11 @@ export default defineComponent({
             this.queueName = queueInfo.status === 200 ? queueInfo.content.description : "";
 
             const mapInfo = await this.root.request("/lol-maps/v1/map/" + state.gameConfig.mapId);
+
+            // A newer update started while this one was loading: drop this one so it can't bring back an old lobby.
+            if (!this.lobbyUpdates.isCurrent(token)) return;
+
+            this.queueName = queueInfo.status === 200 ? queueInfo.content.description : "";
             this.mapName = mapInfo.status === 200 ? mapInfo.content.name : "";
 
             // Propagate changes.

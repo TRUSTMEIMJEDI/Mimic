@@ -1,4 +1,4 @@
-import { defineComponent } from "vue";
+import { defineComponent, markRaw } from "vue";
 import { rootOf, type Result, type RootApi } from "../root/root-api";
 import { type ChampionDetails, loadCDragonChampions, loadDdragon, mapBackground, type Role } from "@/constants";
 
@@ -15,6 +15,7 @@ import MagicBackground from "../../static/magic-background.jpg";
 import { setWakeLock } from "@/util/wake-lock";
 import { summonerName } from "@/util/summoner";
 import { findOwnAction } from "./actions";
+import { LatestOnly } from "@/util/latest";
 
 export interface ChampSelectMember {
     assignedPosition: Role | ""; // blind pick has no role
@@ -180,7 +181,10 @@ export default defineComponent({
             showingRuneOverlay: false,
 
             // Information for the reroll bench.
-            showingBench: false
+            showingBench: false,
+
+            // Updates look up names first, so a newer one can finish earlier. Only the newest is applied.
+            champSelectUpdates: markRaw(new LatestOnly())
         };
     },
 
@@ -303,6 +307,8 @@ export default defineComponent({
          * Handles a change to the champion select and updates the state appropriately.
          */
         async handleChampSelectChange(result: Result) {
+            const token = this.champSelectUpdates.next();
+
             if (result.status !== 200) {
                 this.state = null;
                 setWakeLock("champ-select", false);
@@ -338,6 +344,9 @@ export default defineComponent({
                 }
                 mem.isFriendly = true;
             }));
+
+            // A newer update started while this one was loading: drop this one so it can't show an old state.
+            if (!this.champSelectUpdates.isCurrent(token)) return;
 
             // Give enemy summoners obfuscated names, if we don't know their names
             newState.theirTeam.forEach((mem, idx) => {
