@@ -4,7 +4,7 @@
             <i class="ion-android-close close" @click="close()"></i>
             <div class="header">Select {{ selectingFirst ? 'First' : 'Second' }} Role</div>
 
-            <a class="role" @click="select(role.key)" v-for="role in ROLES">
+            <a class="role" @click="select(role.key)" v-for="role in roles">
                 <img :src="roleImage(role.key)">
                 <span>{{ role.name }}</span>
             </a>

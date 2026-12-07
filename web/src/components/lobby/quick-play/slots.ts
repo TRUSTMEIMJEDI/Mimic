@@ -126,3 +126,23 @@ export function setSpell(slots: PlayerSlot[], index: number, first: boolean, spe
 
     return updateSlot(slots, index, { spell1, spell2 });
 }
+
+/**
+ * A suggested rune page, from /lol-perks/v1/recommended-pages/champion/{id}/position/{pos}/map/{mapId}.
+ */
+export interface RecommendedPage {
+    primaryPerkStyleId: number;
+    secondaryPerkStyleId: number;
+    perks: { id: number }[];
+}
+
+/**
+ * Converts one of the client's suggested pages into slot perks.
+ */
+export function recommendedPerks(page: RecommendedPage): SlotPerks {
+    return parsePerks(stringifyPerks({
+        perkIds: (page.perks || []).map(x => x.id),
+        perkStyle: page.primaryPerkStyleId,
+        perkSubStyle: page.secondaryPerkStyleId
+    }));
+}

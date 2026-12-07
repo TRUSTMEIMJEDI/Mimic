@@ -6,6 +6,8 @@ import LobbyMemberComponent from "./lobby-member.vue";
 import RolePicker from "./role-picker.vue";
 import InviteOverlay from "./invite-overlay.vue";
 import CreateLobby from "./create-lobby.vue";
+import QuickPlaySlots from "./quick-play/quick-play-slots.vue";
+import type { PlayerSlot } from "./quick-play/slots";
 import type { QueueState } from "../queue/queue";
 import { normalizeSummoner, type Summoner } from "@/util/summoner";
 
@@ -22,6 +24,7 @@ export interface LobbyMember {
     isLocalMember: boolean;
     firstPositionPreference: Role;
     secondPositionPreference: Role;
+    playerSlots?: PlayerSlot[]; // Quick Play picks
 }
 
 /**
@@ -43,6 +46,8 @@ export interface LobbyState {
         queueId: number;
         mapId: number;
         showPositionSelector: boolean;
+        showQuickPlaySlotSelection?: boolean;
+        gameMode: string;
         maxLobbySize: number;
     };
     canStartActivity: boolean;
@@ -56,7 +61,8 @@ export default defineComponent({
         LobbyMember: LobbyMemberComponent,
         RolePicker,
         LobbyInvites: InviteOverlay,
-        CreateLobby
+        CreateLobby,
+        QuickPlaySlots
     },
 
     data() {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    normalizeSlots, parsePerks, setChampion, setPosition, setSpell, stringifyPerks, updateSlot,
+    normalizeSlots, parsePerks, recommendedPerks, setChampion, setPosition, setSpell, stringifyPerks, updateSlot,
     type PlayerSlot
 } from "../src/components/lobby/quick-play/slots.ts";
 
@@ -80,4 +80,18 @@ test("updateSlot patches one slot without touching the input", () => {
     assert.equal(next[1].skinId, 11009);
     assert.equal(input[1].skinId, 11000);
     assert.equal(next[0], input[0]);
+});
+
+test("recommendedPerks converts a suggested page from the client", () => {
+    const perks = recommendedPerks({
+        primaryPerkStyleId: 8300,
+        secondaryPerkStyleId: 8100,
+        perks: [8369, 8304, 8321, 8347, 8143, 8135, 5007, 5008, 5001].map(id => ({ id }))
+    });
+    assert.deepEqual(perks, {
+        perkIds: [8369, 8304, 8321, 8347, 8143, 8135, 5007, 5008, 5001],
+        perkStyle: 8300,
+        perkSubStyle: 8100
+    });
+    assert.deepEqual(recommendedPerks({ primaryPerkStyleId: 8300, secondaryPerkStyleId: 8100, perks: [] }).perkIds, [0, 0, 0, 0, 0, 0, 0, 0, 0]);
 });

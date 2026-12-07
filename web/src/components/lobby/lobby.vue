@@ -46,6 +46,15 @@
             </div>
 
             <div class="bottom">
+                <!-- Quick Play: the two picks (position, champion, skin, runes, spells) to queue with. -->
+                <quick-play-slots
+                        v-if="state.gameConfig.showQuickPlaySlotSelection"
+                        :slots="state.localMember.playerSlots"
+                        :map-id="state.gameConfig.mapId"
+                        :game-mode="state.gameConfig.gameMode"
+                        :summoner-id="state.localMember.summonerId">
+                </quick-play-slots>
+
                 <!-- We can join matchmaking if we can start, and we are the owner -->
                 <lcu-button class="queue-button" @click="joinMatchmaking()" :disabled="!(state.canStartActivity && queueDodgeTime === -1 && state.localMember.isLeader)">
                     <template v-if="queueDodgeTime === -1">Find Match</template>

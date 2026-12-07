@@ -16,10 +16,14 @@ export default defineComponent({
         firstRole: { type: String as PropType<Role>, required: true },
 
         // What the current second role is.
-        secondRole: { type: String as PropType<Role>, required: true }
+        secondRole: { type: String as PropType<Role>, required: true },
+
+        // Picks a single position (Quick Play slots): no Fill, and the choice is emitted as-is with
+        // 'picked' (null when closed) instead of 'selected'.
+        single: { type: Boolean, default: false }
     },
 
-    emits: ["selected"],
+    emits: ["selected", "picked"],
 
     data() {
         return {
@@ -45,11 +49,18 @@ export default defineComponent({
         };
     },
 
+    computed: {
+        roles(): { name: string, key: Role }[] {
+            return this.single ? this.ROLES.filter(x => x.key !== "FILL") : this.ROLES;
+        }
+    },
+
     methods: {
         /**
          * Closes the modal. Simply emits the 'selected' event with the old roles.
          */
         close() {
+            if (this.single) return this.$emit("picked", null);
             this.$emit("selected", { firstPreference: this.firstRole, secondPreference: this.secondRole });
         },
 
@@ -57,6 +68,8 @@ export default defineComponent({
          * Computes the new roles and notifies the parent of them.
          */
         select(newRole: Role) {
+            if (this.single) return this.$emit("picked", newRole);
+
             const roles = { firstPreference: this.firstRole, secondPreference: this.secondRole };
             if (this.selectingFirst && newRole === roles.secondPreference) {
                 roles.secondPreference = roles.firstPreference;
