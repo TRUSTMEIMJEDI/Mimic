@@ -1,6 +1,6 @@
 # :electric_plug: Mimic - Conduit
 
-Client-side C# Windows application that handles the connection between the LCU and the mobile website by acting as a "passthrough" for messages. It uses [WebSockets](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API) to communicate with a central hub server that is responsible for tunneling connections to the phones. A locally stored signed JWT is used to identify the computer through its 6 digit identifier. All messages except for the discovery/registration messages are encrypted with a key that only the mobile connection and Conduit knows, for extra security. Conduit detects the League client by querying the list of active processes periodically.
+Windows tray application that connects phones on the local network to the League client (LCU). It serves the phone page (the [web](/web) build, embedded in the exe) over HTTPS on port 8443 with a self-signed certificate (`WebServer.cs`), and phones open a [WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API) back to it at `/mobile` (`LocalRelay.cs`). That socket speaks the protocol of the original Mimic's internet relay, Rift, so the phone page needed no changes beyond its address. No server outside the local network is involved. A 6 digit access code, made and stored on the PC, identifies the computer. All messages except the initial key exchange are encrypted with a key that only the phone and Conduit know. Conduit detects the League client by querying the list of active processes periodically.
 
 ## Development
 

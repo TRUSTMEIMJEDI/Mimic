@@ -1,6 +1,6 @@
 # :iphone: Mimic - Web
 
-The web component for Mimic. Uses [Vue 3](https://vuejs.org), [TypeScript](https://www.typescriptlang.org) and [Stylus](http://stylus-lang.com). This is the actual component that powers the web application. It is served using a simple Nginx static host, with CloudFlare for caching.
+The web component for Mimic. Uses [Vue 3](https://vuejs.org), [TypeScript](https://www.typescriptlang.org) and [Stylus](http://stylus-lang.com). This is the actual component that powers the web application. Conduit embeds the build (`dist/`) and serves it to phones on the local network; `npm run build` is run for you by `dotnet publish -c Release` in `conduit/`.
 
 ## Development
 

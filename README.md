@@ -1,28 +1,64 @@
-> [!CAUTION]
-> This open source version of Mimic is no longer maintained. Thanks for all the positive feedback over the years!
-
 ![Mimic Logo](assets/mimic-logo.png?raw=true)
 
-[![Build Status](https://travis-ci.org/molenzwiebel/Mimic.svg?branch=master)](https://travis-ci.org/molenzwiebel/Mimic)
-[![Discord](https://discordapp.com/api/guilds/249481856687407104/widget.png?style=shield)](https://discord.gg/bfxdsRC)
+# :satellite: Mimic: local edition
 
-# :satellite: Mimic
-The new League client. Except it's on your phone.
+Control your League of Legends client from your phone, using only your own network.
 
-Mimic is a different UI for the new League client that renders on your phone as a webpage instead of an application on your computer. It allows you to go through the game setup flow (from lobby until the end of champ select) from the safety of your toilet seat.
+This is a fork of [Mimic](https://github.com/molenzwiebel/Mimic) by molenzwiebel, which is no longer maintained. Mimic shows the League client's lobby and champion select as a web page on your phone, so you can create lobbies, queue up, accept matches, pick and ban champions, and set runes and summoner spells away from your desk.
 
-This repository contains the source code for Mimic. [Looking for the page with features and downloads instead?](https://mimic.lol)
+The original Mimic connected your phone to your PC through Mimic's servers on the internet (`rift.mimic.lol`), and loaded the phone page from `app.mimic.lol`. **This fork removes both:** your PC serves the phone page itself, and your phone connects straight to your PC over your Wi-Fi. Nothing about your connection, your League client or what you do in it goes through a server on the internet.
 
-## Developing Mimic
+## How it works
 
-Mimic is composed of three different components: **web**, **conduit** and **rift**. Please read the appropriate READMEs in the subdirectories for information on how to develop for the platform.
+```
+ Phone (browser)  ──── your Wi-Fi ────  Conduit.exe on your PC  ──── same PC ────  League client
+```
 
-- [**Web**](/web) is the user interface presented to users. It uses Vue 3 with Typescript and handles the actual controlling of the client.
+- **Conduit** runs in the Windows tray. While League is running, it serves the phone page at `https://<your PC's IP>:8443/` and relays the phone's requests to the League client.
+- The phone and Conduit **encrypt everything** they send each other, on top of HTTPS. The first time a phone connects, Conduit asks you to approve it on your PC.
+- A 6-digit **access code**, made on your PC, keeps other pages and devices out. The QR code fills it in for you.
 
-- [**Conduit**](/conduit) is the Windows application that redirects client traffic to the mobile website. It is written in C# (.NET 10, WPF) and uses Websockets to connect to both the LCU and the mobile client.
+## Getting started
 
-- [**Rift**](/rift) is a Node/Express application that is responsible for tunneling a `Web <-> Conduit` connection through a central server. It also keeps track of the 6-digit codes issued to clients, doing so by signing JWT tokens. It does not get into contact with any raw data, since all traffic is end-to-end encrypted.
+1. Run `Conduit.exe`. A Mimic icon appears in the system tray.
+2. Click the tray icon to open **Connect a phone**.
+3. Connect your phone to the same Wi-Fi as your PC and scan the QR code.
+4. Your phone warns that the connection is not private. This is expected: your PC made its own certificate, because no public certificate authority can vouch for a local address. Tap **Advanced**, then **Proceed**. Your browser may ask again from time to time (Chrome forgets the exception after about a week), and whenever your PC's IP address changes.
+5. Approve the phone on your PC when Conduit asks.
+
+If your phone cannot open the page:
+
+- In Windows, set your Wi-Fi network to **Private** (Settings → Network & internet → Wi-Fi → your network).
+- Allow Conduit through Windows Defender Firewall on private networks. Windows normally asks the first time Conduit runs.
+- Some routers have "client isolation" (common on guest networks), which stops devices on the Wi-Fi from reaching each other. Use your main network.
+
+## What still uses the internet
+
+- **The League client** talks to Riot as always.
+- **Game images, game data and fonts on the phone page.** Champion, skin, summoner spell, rune and profile icon images, plus champion and rune data, are downloaded by your phone from Riot's [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) and [CommunityDragon](https://www.communitydragon.org/). Fonts and icons come from Riot's and public CDNs. These are public files: the requests show those servers your IP address and which images you load, but nothing about your account or your client.
+
+Mimic's own servers (`rift.mimic.lol`, `app.mimic.lol`) and the original's Google Analytics are not used at all.
+
+## Building
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and [Node.js](https://nodejs.org) 22 or newer.
+
+```
+cd web
+npm install
+cd ../conduit
+dotnet publish -c Release
+```
+
+This builds the phone page and embeds it in a single, self-contained `conduit/bin/Release/net10.0-windows/win-x64/publish/Conduit.exe` that runs on 64-bit Windows 10/11 without installing anything.
+
+## Components
+
+- [**Web**](/web): the phone page. Vue 3 and TypeScript.
+- [**Conduit**](/conduit): the Windows tray app. C# (.NET 10, WPF). Serves the phone page, relays its requests to the League client, and watches for League starting and stopping.
+
+The original's internet relay server, Rift, is removed: Conduit does its job on your PC. It is still in the [original repository](https://github.com/molenzwiebel/Mimic/tree/master/rift).
 
 ## License
 
-Mimic and all of its components are released under the [MIT](https://github.com/molenzwiebel/Mimic/blob/master/LICENSE) license. Feel free to browse through the code as you like, and if you end up making any improvements or changes, please do not hesitate to make a pull request. :)
+Mimic and all of its components are released under the [MIT](LICENSE) license. Original work © Thijs Molendijk (molenzwiebel) and contributors.
