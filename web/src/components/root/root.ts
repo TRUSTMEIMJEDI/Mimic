@@ -32,6 +32,9 @@ const MAX_RECONNECT_DELAY_MS = 15000;
 // A single reconnect attempt that hasn't completed the handshake within this time is abandoned.
 const RECONNECT_ATTEMPT_TIMEOUT_MS = 10000;
 
+// After the phone wakes, an open connection that doesn't answer a version request within this time is dropped.
+const PROBE_TIMEOUT_MS = 4000;
+
 // The result passed to requests that never got an answer (timed out or the connection was lost).
 const NO_RESPONSE: Result = { status: 0, content: null };
 
@@ -51,6 +54,10 @@ interface PendingRequest {
 // Timers are kept out of the reactive state.
 let reconnectTimer = -1;
 let attemptTimer = -1;
+
+// The connection probe in flight (see probeConnection): the socket it checks and its timeout.
+let probeSocket: object | null = null;
+let probeTimer = -1;
 
 export default defineComponent({
     components: {
@@ -116,15 +123,16 @@ export default defineComponent({
             document.body.classList.add("is-ios");
         }
 
-        // Phones suspend pages that are in the background, which drops the connection. Retry right away when
+        // Phones suspend pages that are in the background, which drops the connection. Act right away when
         // the user comes back or the network returns, instead of waiting for the backoff.
-        document.addEventListener("visibilitychange", this.retryReconnectNow);
-        window.addEventListener("online", this.retryReconnectNow);
+        document.addEventListener("visibilitychange", this.handleResume);
+        window.addEventListener("online", this.handleResume);
     },
 
     unmounted() {
-        document.removeEventListener("visibilitychange", this.retryReconnectNow);
-        window.removeEventListener("online", this.retryReconnectNow);
+        document.removeEventListener("visibilitychange", this.handleResume);
+        window.removeEventListener("online", this.handleResume);
+        this.stopProbe();
     },
 
     computed: {
@@ -249,7 +257,10 @@ export default defineComponent({
             }
 
             if (data[0] === MobileOpcode.VERSION_RESPONSE) {
-                this.showNotification("Connected to " + data[2]);
+                // The answer to a connection probe: the connection is fine, nothing to tell the user.
+                if (probeSocket && probeSocket === this.socket) this.stopProbe();
+                else this.showNotification("Connected to " + data[2]);
+
                 this.peerVersion = new Version(<string>data[1]);
             }
         },
@@ -268,6 +279,7 @@ export default defineComponent({
          * Opens a new socket to the specified code and hooks up its events.
          */
         openSocket(code: string) {
+            this.stopProbe();
             if (this.socket) this.socket.close();
 
             let socket: RiftSocket;
@@ -351,6 +363,7 @@ export default defineComponent({
          * Queues the next reconnect attempt, or gives up if we tried too often.
          */
         scheduleReconnect() {
+            this.stopProbe();
             clearTimeout(reconnectTimer);
             clearTimeout(attemptTimer);
 
@@ -389,7 +402,46 @@ export default defineComponent({
         },
 
         /**
-         * Called when the page becomes visible or the network comes back. Retries a pending reconnect immediately.
+         * Called when the page becomes visible or the network comes back. Retries a pending reconnect
+         * immediately, or checks that an open connection still answers.
+         */
+        handleResume() {
+            if (document.visibilityState === "hidden") return;
+
+            if (this.reconnecting) this.retryReconnectNow();
+            else this.probeConnection();
+        },
+
+        /**
+         * A connection can die silently while the phone sleeps: the socket still looks open but nothing
+         * arrives. Asks Conduit for its version (answered right away, even without League) and reconnects
+         * if no answer comes within PROBE_TIMEOUT_MS. Does nothing if a probe is already running.
+         */
+        probeConnection() {
+            const socket = this.socket;
+            if (!this.connected || !socket || socket.readyState !== WebSocket.OPEN || probeSocket) return;
+
+            probeSocket = socket;
+            probeTimer = window.setTimeout(() => {
+                probeSocket = null;
+                if (this.socket !== socket || this.reconnecting) return;
+
+                // Same as a dropped connection (see onclose). close() doesn't call onclose, so reconnect here.
+                socket.close();
+                this.failPendingRequests();
+                this.scheduleReconnect();
+            }, PROBE_TIMEOUT_MS);
+
+            socket.send("[" + MobileOpcode.VERSION + "]");
+        },
+
+        stopProbe() {
+            clearTimeout(probeTimer);
+            probeSocket = null;
+        },
+
+        /**
+         * Retries a pending reconnect immediately.
          */
         retryReconnectNow() {
             if (!this.reconnecting || document.visibilityState === "hidden") return;
@@ -414,6 +466,7 @@ export default defineComponent({
          * cancels, and when reconnecting failed.
          */
         disconnect() {
+            this.stopProbe();
             this.stopReconnecting();
             this.failPendingRequests();
 
