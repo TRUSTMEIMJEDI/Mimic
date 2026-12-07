@@ -4,14 +4,34 @@
             <i class="ion-minus close" @click="$emit('close')"></i>
             <div class="header">Edit Runes</div>
 
-            <div class="page-options">
-                <select class="league" @change="loadPage($event)">
-                    <option value="" selected>Load a rune page...</option>
-                    <option :value="page.key" v-for="page in loadablePages" :key="page.key">{{ page.name }}</option>
-                </select>
+            <div class="view-tabs">
+                <a :class="{ active: view === 'pages' }" @click="view = 'pages'">Rune pages</a>
+                <a :class="{ active: view === 'edit' }" @click="view = 'edit'">Edit runes</a>
             </div>
 
-            <div class="content" v-if="page">
+            <!-- Pages to use for the pick: the client's suggestions, then the saved pages. -->
+            <div class="content" v-if="view === 'pages'">
+                <template v-if="suggestedPages.length">
+                    <span class="section-header">Suggested</span>
+                    <div class="page-row" v-for="(p, idx) in suggestedPages" :key="p.key" :class="{ selected: isCurrentPage(p) }" @click="applyPage(p)">
+                        <div class="page-keystone" :style="keystoneStyle(p)"></div>
+                        <div class="page-secondary" :style="secondaryStyle(p)"></div>
+                        <span class="page-name">{{ pageName(p, idx) }}</span>
+                        <i v-if="isCurrentPage(p)" class="ion-checkmark"></i>
+                    </div>
+                </template>
+
+                <span class="section-header">Your pages</span>
+                <div class="page-row" v-for="(p, idx) in savedPages" :key="p.key" :class="{ selected: isCurrentPage(p) }" @click="applyPage(p)">
+                    <div class="page-keystone" :style="keystoneStyle(p)"></div>
+                    <div class="page-secondary" :style="secondaryStyle(p)"></div>
+                    <span class="page-name">{{ pageName(p, idx) }}</span>
+                    <i v-if="isCurrentPage(p)" class="ion-checkmark"></i>
+                </div>
+                <p v-if="!savedPages.length" class="empty">No complete rune pages yet.</p>
+            </div>
+
+            <div class="content" v-else-if="page">
                 <span class="section-header">PRIMARY TREE</span>
                 <div class="tree-selector">
                     <div v-for="tree in runes" class="tree" @click="selectPrimaryTree(tree.id)" :class="page.perkStyle === tree.id && 'selected'" :style="getRuneIconStyle(tree)"></div>
@@ -127,20 +147,71 @@
             font-family "LoL Body"
             font-size 60px
 
-        .page-options
-            min-height 90px
-            padding 10px 0
+        .view-tabs
             display flex
             flex-direction row
-            align-items center
+            border-bottom 3px solid alpha(#c89c3c, 0.7)
 
-            select
-                height 90px
+            a
                 flex 1
+                padding 30px 0
+                text-align center
+                font-family "LoL Display"
+                font-size 45px
+                font-weight 700
+                letter-spacing 0.05em
+                text-transform uppercase
+                color #a09b8c
 
-            .circular-button
-                flex 0 90px
-                margin 0 10px
+                &.active
+                    color #f0e6d2
+                    box-shadow inset 0 -6px 0 #c89c3c
+
+    .page-row
+        display flex
+        flex-direction row
+        align-items center
+        margin 0 30px 20px 30px
+        padding 20px 30px
+        border 2px solid alpha(#785a28, 0.8)
+        background-color alpha(#010a13, 0.6)
+
+        &.selected
+            border-color #c8aa6e
+            background-color alpha(#1e2328, 0.9)
+
+        .page-keystone
+            flex 0 0 110px
+            height 110px
+            background-size cover
+
+        .page-secondary
+            flex 0 0 60px
+            height 60px
+            margin-left -20px
+            align-self flex-end
+            background-size cover
+
+        .page-name
+            flex 1
+            margin-left 30px
+            font-family "LoL Body"
+            font-size 45px
+            color #f0e6d2
+            overflow hidden
+            text-overflow ellipsis
+            white-space nowrap
+
+        i
+            margin-left 20px
+            font-size 60px
+            color #c8aa6e
+
+    .empty
+        margin 0 30px
+        font-family "LoL Body"
+        font-size 40px
+        color #a09b8c
 
     .content
         overflow-y scroll

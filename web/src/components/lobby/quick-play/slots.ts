@@ -148,6 +148,24 @@ export function recommendedPerks(page: RecommendedPage): SlotPerks {
 }
 
 /**
+ * @returns whether two sets of perks have the same trees and runes
+ */
+export function samePerks(a: SlotPerks, b: SlotPerks): boolean {
+    return a.perkStyle === b.perkStyle && a.perkSubStyle === b.perkSubStyle
+        && a.perkIds.length === b.perkIds.length && a.perkIds.every((id, i) => id === b.perkIds[i]);
+}
+
+/**
+ * Converts one of the player's saved rune pages (from /lol-perks/v1/pages) into slot perks.
+ * @returns null for a page without both trees and all nine runes, which a pick can't use
+ */
+export function savedPagePerks(page: { selectedPerkIds?: number[], primaryStyleId?: number, subStyleId?: number }): SlotPerks | null {
+    const ids = page.selectedPerkIds;
+    if (!Array.isArray(ids) || ids.length !== PERK_COUNT || !page.primaryStyleId || !page.subStyleId) return null;
+    return { perkIds: ids.slice(), perkStyle: page.primaryStyleId, perkSubStyle: page.subStyleId };
+}
+
+/**
  * @returns whether two slot lists hold the same picks. Perks are compared by content, since the
  * client may spell the JSON differently than we sent it.
  */

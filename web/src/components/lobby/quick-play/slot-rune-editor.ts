@@ -1,8 +1,8 @@
 import { defineComponent } from "vue";
 import { rootOf, type RootApi } from "../../root/root-api";
 import type { RunePage } from "../../champ-select/champ-select";
-import { parsePerks, recommendedPerks, stringifyPerks, type RecommendedPage, type SlotPerks } from "./slots";
-import { loadStatic, runeIconUrl, type RuneTree } from "./static-data";
+import { parsePerks, recommendedPerks, samePerks, savedPagePerks, stringifyPerks, type RecommendedPage, type SlotPerks } from "./slots";
+import { loadStatic, runeIconUrl, type Rune, type RuneTree } from "./static-data";
 
 // The stat shard rows (offense, flex, defense) since the 2024 rework. They are not in ddragon's runesReforged.json.
 const STAT_ROWS: number[][] = [
@@ -42,6 +42,7 @@ const STAT_ICON_FALLBACKS: { [key: number]: string } = {
 interface LoadablePage {
     key: string;
     name: string;
+    suggested: boolean;
     perks: SlotPerks;
 }
 
@@ -76,7 +77,10 @@ export default defineComponent({
             // The last perks string we emitted, so the echo of our own edit doesn't reset the page.
             lastEmitted: "",
 
-            // Pages that can be loaded with the dropdown.
+            // "pages": the list of suggested and saved pages to use. "edit": the rune by rune editor.
+            view: "pages" as "pages" | "edit",
+
+            // Pages that can be loaded into the pick, suggestions first.
             loadablePages: [] as LoadablePage[],
 
             // Stat shard id -> icon url, loaded from the League client.
@@ -89,6 +93,7 @@ export default defineComponent({
             if (!show) return;
             this.page = parsePerks(this.perks);
             this.secondaryIndex = 0;
+            this.view = "pages";
             this.loadPages();
         },
 
@@ -107,6 +112,14 @@ export default defineComponent({
     computed: {
         root(): RootApi {
             return rootOf(this);
+        },
+
+        suggestedPages(): LoadablePage[] {
+            return this.loadablePages.filter(x => x.suggested);
+        },
+
+        savedPages(): LoadablePage[] {
+            return this.loadablePages.filter(x => !x.suggested);
         }
     },
 
@@ -119,8 +132,8 @@ export default defineComponent({
         },
 
         /**
-         * Loads the pages the dropdown offers: the client's suggestions for this champion and
-         * position first, then the saved rune pages.
+         * Loads the pages the list offers: the client's suggestions for this champion and
+         * position first, then the saved rune pages that have all their runes.
          */
         async loadPages() {
             const pages: LoadablePage[] = [];
@@ -130,7 +143,8 @@ export default defineComponent({
                 if (rec.status === 200 && Array.isArray(rec.content)) {
                     (rec.content as RecommendedPage[]).forEach((x, i) => pages.push({
                         key: "rec-" + i,
-                        name: "Suggested " + (i + 1),
+                        name: "",
+                        suggested: true,
                         perks: recommendedPerks(x)
                     }));
                 }
@@ -139,11 +153,8 @@ export default defineComponent({
             const saved = await this.root.request("/lol-perks/v1/pages");
             if (saved.status === 200 && Array.isArray(saved.content)) {
                 for (const x of saved.content as RunePage[]) {
-                    pages.push({
-                        key: "page-" + x.id,
-                        name: x.name,
-                        perks: { perkIds: x.selectedPerkIds.slice(), perkStyle: x.primaryStyleId, perkSubStyle: x.subStyleId }
-                    });
+                    const perks = savedPagePerks(x);
+                    if (perks) pages.push({ key: "page-" + x.id, name: x.name, suggested: false, perks });
                 }
             }
 
@@ -151,17 +162,61 @@ export default defineComponent({
         },
 
         /**
-         * Loads the page chosen in the dropdown into the pick.
+         * Uses the runes of the specified page for the pick.
          */
-        loadPage(event: Event) {
-            const select = event.target as HTMLSelectElement;
-            const page = this.loadablePages.find(x => x.key === select.value);
-            select.value = "";
-            if (!page) return;
-
+        applyPage(page: LoadablePage) {
             this.page = parsePerks(stringifyPerks(page.perks));
             this.secondaryIndex = 0;
             this.savePage();
+        },
+
+        /**
+         * @returns whether the pick currently uses exactly the runes of the specified page
+         */
+        isCurrentPage(page: LoadablePage): boolean {
+            return samePerks(this.page, page.perks);
+        },
+
+        /**
+         * @returns the name shown for a page: suggestions are named after their keystone and secondary tree
+         */
+        pageName(page: LoadablePage, index: number): string {
+            if (!page.suggested) return page.name;
+
+            const keystone = this.findRune(page.perks.perkIds[0]);
+            const secondary = this.getRuneTree(page.perks.perkSubStyle);
+            if (!keystone || !keystone.name) return "Suggested " + (index + 1);
+            return secondary && secondary.name ? keystone.name + " + " + secondary.name : keystone.name;
+        },
+
+        /**
+         * @returns the rune with the specified id, from any tree
+         */
+        findRune(id: number): Rune | undefined {
+            for (const tree of this.runes) {
+                for (const slot of tree.slots) {
+                    const rune = slot.runes.find(x => x.id === id);
+                    if (rune) return rune;
+                }
+            }
+
+            return undefined;
+        },
+
+        /**
+         * @returns the style showing the keystone icon of the specified page
+         */
+        keystoneStyle(page: LoadablePage): string {
+            const rune = this.findRune(page.perks.perkIds[0]);
+            return rune ? this.getRuneIconStyle(rune) : "";
+        },
+
+        /**
+         * @returns the style showing the secondary tree icon of the specified page
+         */
+        secondaryStyle(page: LoadablePage): string {
+            const tree = this.getRuneTree(page.perks.perkSubStyle);
+            return tree ? this.getRuneIconStyle(tree) : "";
         },
 
         /**

@@ -9,11 +9,13 @@ export interface SpellDetails {
 export interface Rune {
     id: number;
     icon: string;
+    name?: string;
 }
 
 export interface RuneTree {
     id: number;
     icon: string;
+    name?: string;
     slots: { runes: Rune[] }[];
 }
 
