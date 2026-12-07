@@ -7,6 +7,8 @@ import RolePicker from "./role-picker.vue";
 import InviteOverlay from "./invite-overlay.vue";
 import CreateLobby from "./create-lobby.vue";
 import QuickPlaySlots from "./quick-play/quick-play-slots.vue";
+import ArenaTeams from "./arena-teams.vue";
+import { ARENA_GAME_MODE } from "./arena";
 import type { PlayerSlot } from "./quick-play/slots";
 import type { QueueState } from "../queue/queue";
 import { normalizeSummoner, type Summoner } from "@/util/summoner";
@@ -26,6 +28,10 @@ export interface LobbyMember {
     firstPositionPreference: Role;
     secondPositionPreference: Role;
     playerSlots?: PlayerSlot[]; // Quick Play picks
+
+    // Arena: the member's team and seat, both from 1; 0 or null when not on a team.
+    subteamIndex?: number | null;
+    intraSubteamPosition?: number | null;
 }
 
 /**
@@ -50,6 +56,7 @@ export interface LobbyState {
         showQuickPlaySlotSelection?: boolean;
         gameMode: string;
         maxLobbySize: number;
+        isCustom?: boolean;
     };
     canStartActivity: boolean;
     localMember: LobbyMember;
@@ -63,7 +70,8 @@ export default defineComponent({
         RolePicker,
         LobbyInvites: InviteOverlay,
         CreateLobby,
-        QuickPlaySlots
+        QuickPlaySlots,
+        ArenaTeams
     },
 
     data() {
@@ -156,6 +164,13 @@ export default defineComponent({
          */
         isSearching(): boolean {
             return !!(this.matchmakingState && this.matchmakingState.isCurrentlyInQueue);
+        },
+
+        /**
+         * @returns whether this is an Arena matchmaking lobby, which splits players into small teams
+         */
+        isArena(): boolean {
+            return !!(this.state && !this.state.gameConfig.isCustom && this.state.gameConfig.gameMode === ARENA_GAME_MODE);
         },
 
         canTriggerHomescreenPrompt(): boolean {

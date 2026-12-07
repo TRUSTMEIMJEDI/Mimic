@@ -5,6 +5,11 @@ import { rootOf, type Result, type RootApi } from "../root/root-api";
 import { championIconUrl } from "@/constants";
 import { matchesSearch } from "@/util/search";
 import { bannableChampionIds } from "./actions";
+import { BRAVERY_CHAMPION_ID, NO_BAN_CHAMPION_ID, specialChampionName } from "../lobby/arena";
+import BraveryIcon from "../../static/bravery.png";
+
+// The no-ban icon. It is not included in ddragon.
+const NO_BAN_ICON = "https://raw.communitydragon.org/8.1/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/-1.png";
 
 export default defineComponent({
     props: {
@@ -87,13 +92,17 @@ export default defineComponent({
             const matches = (id: number) => !!details[id] && matchesSearch(this.searchTerm, details[id].name, details[id].id);
             const byName = (a: number, b: number) => details[a].name.localeCompare(details[b].name);
 
-            // ARAM: Mayhem offers a subset directly; bans do not filter that subset.
-            if (this.subsetChampions.length > 0) {
-                return this.subsetChampions.filter(matches).sort(byName);
-            }
-
             const currentTurn = this.champSelect.currentTurn;
             const isCurrentlyBanning = !!currentTurn && currentTurn.filter(x => x.type === "ban" && x.actorCellId === this.state.localPlayerCellId && !x.completed).length > 0;
+
+            // Arena pins Bravery (a random champion for bonus gold) first when picking, and None first when banning.
+            const special = isCurrentlyBanning ? NO_BAN_CHAMPION_ID : BRAVERY_CHAMPION_ID;
+            const pinned = this.champSelect.isArena && matchesSearch(this.searchTerm, specialChampionName(special)) ? [special] : [];
+
+            // ARAM: Mayhem offers a subset directly; bans do not filter that subset.
+            if (this.subsetChampions.length > 0) {
+                return [...pinned, ...this.subsetChampions.filter(matches).sort(byName)];
+            }
 
             const allActions = (<ChampSelectAction[]>[]).concat(...this.state.actions);
             const bannedChamps = allActions.filter(x => x.type === "ban" && x.completed).map(x => x.championId);
@@ -103,7 +112,7 @@ export default defineComponent({
                 : this.pickableChampions;
             const selectable = clientSelectable.filter(x => bannedChamps.indexOf(x) === -1);
 
-            return selectable.filter(matches).sort(byName);
+            return [...pinned, ...selectable.filter(matches).sort(byName)];
         },
 
         /**
@@ -226,6 +235,9 @@ export default defineComponent({
          * @returns the path to the icon of the specified champion
          */
         getChampionImage(id: number) {
+            if (id === BRAVERY_CHAMPION_ID) return BraveryIcon;
+            if (id === NO_BAN_CHAMPION_ID) return NO_BAN_ICON;
+
             const champ = this.champSelect.championDetails[id];
             if (!champ) return "";
 
@@ -236,6 +248,9 @@ export default defineComponent({
          * @returns the name for the specified champion
          */
         championName(id: number) {
+            const special = specialChampionName(id);
+            if (special) return special;
+
             const entry = this.champSelect.championDetails[id];
             return entry ? entry.name : "???";
         }

@@ -17,6 +17,7 @@ import { summonerName } from "@/util/summoner";
 import { findOwnAction, shouldOpenDeclare } from "./actions";
 import type { SwapContract } from "./swaps";
 import { LatestOnly } from "@/util/latest";
+import { ARENA_GAME_MODE, arenaTeamSize } from "../lobby/arena";
 
 export interface ChampSelectMember {
     assignedPosition: Role | ""; // blind pick has no role
@@ -81,6 +82,7 @@ export interface GameflowState {
     map: { id: number };
     gameData: {
         queue: {
+            id?: number;
             gameMode: string;
             gameTypeConfig: {
                 reroll: boolean;
@@ -133,6 +135,8 @@ export interface ChampSelectApi {
     currentTurn: ChampSelectTurn | null;
     hasLockedChampion: boolean;
     hasEveryonePicked: boolean;
+    isArena: boolean;
+    arenaTeamSize: number;
 
     getActions(member: ChampSelectMember, future?: boolean): ChampSelectAction | null;
     getMember(cellId: number): ChampSelectMember;
@@ -287,6 +291,20 @@ export default defineComponent({
                         && y.type === "pick" // that has to pick a champion
                         && !y.completed // and hasn't been completed yet
                     ).length > 0).length === 0;
+        },
+
+        /**
+         * @returns whether this champion select is for Arena, the only mode with Bravery and small teams
+         */
+        isArena(): boolean {
+            return !!this.gameflowState && this.gameflowState.gameData.queue.gameMode === ARENA_GAME_MODE;
+        },
+
+        /**
+         * @returns players per Arena team: three in trio queues like Arena 3x6, two otherwise
+         */
+        arenaTeamSize(): number {
+            return arenaTeamSize(this.gameflowState?.gameData.queue.id || 0);
         },
 
         /**

@@ -9,9 +9,10 @@
             </div>
         </div>
 
-        <div class="team">
-            <span class="team-name">Your Team</span>
-            <template v-for="member in state.myTeam" :key="member.cellId">
+        <!-- One section per team: just your team in most modes, every Arena team (yours first) in Arena. -->
+        <div class="team" v-for="section in teamSections" :key="section.key">
+            <span class="team-name">{{ section.name }}</span>
+            <template v-for="member in section.members" :key="member.cellId">
                 <div class="team-member my">
                     <div class="member-background" :style="getBackgroundStyle(member)"></div>
                     <div class="active-background" :class="getActiveOverlayClass(member)"></div>

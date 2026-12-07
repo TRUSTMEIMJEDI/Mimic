@@ -3,7 +3,17 @@ import type { ChampSelectApi, ChampSelectMember, ChampSelectState } from "./cham
 import { champSelectOf } from "./champ-select-api";
 import { rootOf, type RootApi } from "../root/root-api";
 import { POSITION_NAMES, roleImage, type Role } from "@/constants";
+import { specialChampionName, splitTeams } from "../lobby/arena";
 import { canUseSwap, incomingSwaps, ordinal, pickOrder, swapPath, swapWith, type SwapContract, type SwapKind, type SwapVerb } from "./swaps";
+
+// Arena team names, in seat order, as the League client shows them in champion select.
+const ARENA_TEAM_NAMES = ["Poro", "Minion", "Scuttle", "Krug", "Raptor", "Sentinel", "Wolf", "Gromp"];
+
+interface TeamSection {
+    key: string;
+    name: string;
+    members: ChampSelectMember[];
+}
 
 interface SwapRequestRow {
     kind: SwapKind;
@@ -30,6 +40,25 @@ export default defineComponent({
 
         champSelect(): ChampSelectApi {
             return champSelectOf(this);
+        },
+
+        /**
+         * @returns the teams to show. Arena puts every player in one list, so it is split into the
+         * client's small teams (cells 0-2, 3-5, ... in Arena 3x6; pairs in duo Arena), with the local
+         * player's team first and the others named like in the League client.
+         */
+        teamSections(): TeamSection[] {
+            if (!this.champSelect.isArena) return [{ key: "mine", name: "Your Team", members: this.state.myTeam }];
+
+            const size = this.champSelect.arenaTeamSize;
+            const mine = Math.floor(this.state.localPlayerCellId / size);
+            const sections = splitTeams(this.state.myTeam, size).map(members => {
+                const index = Math.floor(members[0].cellId / size);
+                return { index, key: "team" + index, name: index === mine ? "Your Team" : (ARENA_TEAM_NAMES[index] || "Team " + (index + 1)), members };
+            });
+
+            return [...sections.filter(x => x.index === mine), ...sections.filter(x => x.index !== mine)]
+                .map(({ key, name, members }) => ({ key, name, members }));
         },
 
         /**
@@ -149,7 +178,7 @@ export default defineComponent({
             const act = this.champSelect.getActions(member);
             const champId = (act && act.type !== "ban" ? act.championId : 0) || member.championId || member.championPickIntent;
             const champ = champId ? this.champSelect.championDetails[champId] : null;
-            return champ ? champ.name : "";
+            return champ ? champ.name : specialChampionName(champId);
         },
 
         /**
