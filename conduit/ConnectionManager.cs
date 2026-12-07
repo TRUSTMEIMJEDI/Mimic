@@ -1,9 +1,8 @@
 ﻿using System;
+using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Net.Http;
-
-using System.Text;
 
 namespace Conduit
 {
@@ -14,14 +13,25 @@ namespace Conduit
      */
     class ConnectionManager
     {
-        private static readonly HttpClient httpClient = new HttpClient();
+        private static readonly HttpClient httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+
+        // After a disconnect we first reconnect immediately. Every further failure doubles the delay, up to the
+        // maximum, with random jitter so that all Conduit instances don't hit a restarted Rift at the same moment.
+        private static readonly TimeSpan MIN_RECONNECT_DELAY = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan MAX_RECONNECT_DELAY = TimeSpan.FromSeconds(60);
+
+        // Guards all mutable state below. Connect, Close and reconnects run on different threads.
+        private readonly object sync = new object();
 
         private App app;
         private LeagueConnection league;
         private HubConnectionHandler hubConnectionHandler;
         private bool isNewLaunch = true;
-        private bool hasTriedImmediateReconnect = false; // after a DC, we first try to reconnect immediately. If that fails, do a 5s backoff
+        private bool isConnecting = false;
+        private int failedAttempts = 0;
 
+        // Incremented by Close, so that a connection attempt that was running at that moment is discarded.
+        private int generation = 0;
         private CancellationTokenSource reconnectCancellationTokenSource;
 
         public ConnectionManager(App app)
@@ -33,7 +43,7 @@ namespace Conduit
             league.OnConnected += () =>
             {
                 DebugLogger.Global.WriteMessage($"ConnectionManager is connected to League of Legends.");
-                isNewLaunch = true;
+                lock (sync) isNewLaunch = true;
                 Connect();
             };
             league.OnDisconnected += () =>
@@ -44,120 +54,232 @@ namespace Conduit
         }
 
         /**
-         * Connects to the hub. Errors if there is already a hub connection.
-         * Will cancel a pending reconnection if there is one. This method is
-         * not guaranteed to connect on first try.
+         * Connects to the hub in the background. Does nothing if there already is a hub connection
+         * or a connection attempt. Will cancel a pending reconnection if there is one. This method is
+         * not guaranteed to connect on first try: failures queue a reconnect.
          */
-        public async void Connect()
+        public void Connect()
         {
-            if (hubConnectionHandler != null) throw new Exception("Already connected.");
-            if (!league.IsConnected) return;
+            _ = ConnectAsync();
+        }
 
+        private async Task ConnectAsync()
+        {
+            int attemptGeneration;
+            lock (sync)
+            {
+                if (hubConnectionHandler != null || isConnecting) return;
+                if (!league.IsConnected) return;
+
+                isConnecting = true;
+                attemptGeneration = generation;
+
+                // Cancel pending reconnect if there is one.
+                CancelPendingReconnect();
+            }
+
+            HubConnectionHandler handler = null;
             try
             {
                 DebugLogger.Global.WriteMessage("Connecting to Rift...");
 
-                // Cancel pending reconnect if there is one.
-                if (reconnectCancellationTokenSource != null)
+                // First startup: we don't have a token yet.
+                if (string.IsNullOrEmpty(Persistence.GetHubToken())) await RegisterAsync();
+
+                try
                 {
-                    DebugLogger.Global.WriteMessage($"Canceling older reconnect to Rift.");
-                    reconnectCancellationTokenSource.Cancel();
-                    reconnectCancellationTokenSource = null;
+                    handler = await OpenHubAsync();
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Our token is no longer valid. Request a new one and try once more.
+                    DebugLogger.Global.WriteMessage("Rift rejected our hub token, requesting a new one.");
+                    await RegisterAsync();
+                    handler = await OpenHubAsync();
                 }
 
-                // Ensure that our token is still valid...
-                bool valid = false; // in case first startup and hub token is empty
-                if (!string.IsNullOrEmpty(Persistence.GetHubToken()))
+                bool showNotification;
+                lock (sync)
                 {
-                    DebugLogger.Global.WriteMessage("Requesting hub token..");
-                    var response = await httpClient.GetStringAsync(Program.HUB + "/check?token=" + Persistence.GetHubToken());
-                    valid = response == "true";
-                    DebugLogger.Global.WriteMessage($"Hub token validity: {(valid ? "valid" : "invalid")}.");
-                }
+                    isConnecting = false;
 
-                // ... and request a new one if it isn't.
-                if (!valid)
-                {
-                    DebugLogger.Global.WriteMessage($"Requesting hub token..");
-                    var payload = "{\"pubkey\":\"" + CryptoHelpers.ExportPublicKey() + "\"}";
-                    var responseBlob = await httpClient.PostAsync(Program.HUB + "/register", new StringContent(payload, Encoding.UTF8, "application/json"));
-                    var response = SimpleJson.DeserializeObject<dynamic>(await responseBlob.Content.ReadAsStringAsync());
-                    if (!response["ok"]) throw new Exception("Could not receive JWT from Rift");
+                    // We were closed (e.g. League exited) while connecting. Throw away this connection.
+                    if (attemptGeneration != generation || !league.IsConnected)
+                    {
+                        DebugLogger.Global.WriteMessage("Discarding Rift connection that finished after we were closed.");
+                        handler.Close();
+                        return;
+                    }
 
-                    Persistence.SetHubToken(response["token"]);
-                    DebugLogger.Global.WriteMessage($"Hub token: {response["token"]}.");
-                }
-
-                // Connect to hub. Will error if token is invalid or server is down, which will prompt a reconnection.
-                hubConnectionHandler = new HubConnectionHandler(league);
-                hubConnectionHandler.OnClose += CloseAndReconnect;
-
-                // We assume to be connected.
-                if (isNewLaunch)
-                {
-                    DebugLogger.Global.WriteMessage($"Creating New Launch popup.");
-                    app.ShowNotification("Connected to League. Click here for instructions on how to control your League client from your phone.");
+                    hubConnectionHandler = handler;
+                    failedAttempts = 0;
+                    showNotification = isNewLaunch;
                     isNewLaunch = false;
                 }
 
-                hasTriedImmediateReconnect = false;
+                handler.OnClose += () => OnHubClosed(handler);
+
+                // The connection may have dropped before we subscribed to OnClose.
+                if (!handler.IsOpen)
+                {
+                    OnHubClosed(handler);
+                    return;
+                }
+
+                if (showNotification)
+                {
+                    DebugLogger.Global.WriteMessage($"Creating New Launch popup.");
+                    app.ShowNotification("Connected to League. Click here for instructions on how to control your League client from your phone.");
+                }
             }
             catch (Exception e)
             {
-                DebugLogger.Global.WriteError($"Connection to Rift failed, an exception occurred: {e.ToString()}");
-                // Something happened that we didn't anticipate for.
-                // Just try again in a bit.
-                CloseAndReconnect();
+                DebugLogger.Global.WriteError($"Connection to Rift failed, an exception occurred: {e}");
+                handler?.Close();
+
+                bool stillWanted;
+                lock (sync)
+                {
+                    isConnecting = false;
+                    stillWanted = attemptGeneration == generation;
+                }
+
+                // Something happened that we didn't anticipate for. Just try again in a bit.
+                if (stillWanted) ScheduleReconnect();
             }
         }
 
         /**
-         * Closes all connections _without_ queueing a reconnect.
+         * Opens a new hub connection with the current token.
+         */
+        private async Task<HubConnectionHandler> OpenHubAsync()
+        {
+            var handler = new HubConnectionHandler(league);
+
+            try
+            {
+                await handler.ConnectAsync();
+                return handler;
+            }
+            catch
+            {
+                handler.Close();
+                throw;
+            }
+        }
+
+        /**
+         * Requests a new hub token for our public key and stores it.
+         */
+        private static async Task RegisterAsync()
+        {
+            DebugLogger.Global.WriteMessage($"Requesting hub token..");
+
+            var payload = "{\"pubkey\":\"" + CryptoHelpers.ExportPublicKey() + "\"}";
+            using (var responseBlob = await httpClient.PostAsync(Program.HUB + "/register", new StringContent(payload, Encoding.UTF8, "application/json")))
+            {
+                var response = SimpleJson.DeserializeObject<dynamic>(await responseBlob.Content.ReadAsStringAsync());
+                if (!response["ok"]) throw new Exception("Could not receive JWT from Rift");
+
+                Persistence.SetHubToken(response["token"]);
+                DebugLogger.Global.WriteMessage($"Received a new hub token.");
+            }
+        }
+
+        /**
+         * Closes all connections _without_ queueing a reconnect. Also cancels a pending reconnect
+         * and discards a connection attempt that is in progress.
          */
         public void Close()
         {
             DebugLogger.Global.WriteMessage("Disconnecting from rift.");
 
+            HubConnectionHandler handler;
+            lock (sync)
+            {
+                generation++;
+                CancelPendingReconnect();
+
+                handler = hubConnectionHandler;
+                hubConnectionHandler = null;
+            }
+
             // Already closed, don't error but just ignore.
-            if (hubConnectionHandler == null) return;
+            if (handler == null) return;
 
             // Clear entries.
-            hubConnectionHandler.Close();
+            handler.Close();
             league.ClearAllListeners();
-
-            hubConnectionHandler = null;
-            reconnectCancellationTokenSource = null;
         }
 
         /**
-         * Does the same as Close, but queues a reconnect in 5 seconds.
+         * Called when an established hub connection closes on its own. Queues a reconnect.
          */
-        public async void CloseAndReconnect()
+        private void OnHubClosed(HubConnectionHandler handler)
         {
-            Close();
-
-            try
+            lock (sync)
             {
-                reconnectCancellationTokenSource = new CancellationTokenSource();
+                // Ignore connections we already replaced or closed ourselves.
+                if (hubConnectionHandler != handler) return;
+                hubConnectionHandler = null;
+            }
 
-                // If this is an immediate reconnect, 
-                if (hasTriedImmediateReconnect)
+            DebugLogger.Global.WriteWarning("Connection to Rift closed.");
+            handler.Close();
+            ScheduleReconnect();
+        }
+
+        /**
+         * Queues a reconnect. The first one happens immediately, later ones back off exponentially.
+         */
+        private void ScheduleReconnect()
+        {
+            CancellationTokenSource cts;
+            TimeSpan delay;
+
+            lock (sync)
+            {
+                CancelPendingReconnect();
+                cts = reconnectCancellationTokenSource = new CancellationTokenSource();
+
+                if (failedAttempts == 0)
                 {
-                    DebugLogger.Global.WriteWarning("Could not connect to Rift, retrying to connect to Rift in 5s...");
-                    await Task.Delay(5000, reconnectCancellationTokenSource.Token);
-                } else
+                    delay = TimeSpan.Zero;
+                }
+                else
                 {
-                    DebugLogger.Global.WriteWarning("Could not connect to Rift, retrying to connect to Rift immediately...");
-                    hasTriedImmediateReconnect = true;
+                    var exponential = Math.Min(MAX_RECONNECT_DELAY.TotalMilliseconds, MIN_RECONNECT_DELAY.TotalMilliseconds * Math.Pow(2, failedAttempts - 1));
+                    delay = TimeSpan.FromMilliseconds(exponential * (0.5 + Random.Shared.NextDouble() * 0.5));
                 }
 
-                Connect();
+                failedAttempts++;
             }
-            catch (TaskCanceledException e)
+
+            DebugLogger.Global.WriteWarning($"Reconnecting to Rift in {delay.TotalSeconds:0.0}s...");
+
+            Task.Run(async () =>
             {
-                DebugLogger.Global.WriteError($"Our reconnect to Rift got canceled, reason: {e.ToString()}");
-                // Delay got cancelled. Ignore error.
-            }
+                try
+                {
+                    if (delay > TimeSpan.Zero) await Task.Delay(delay, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Reconnect got cancelled (e.g. League closed or we connected through another path).
+                    return;
+                }
+
+                if (!cts.IsCancellationRequested) await ConnectAsync();
+            });
+        }
+
+        /**
+         * Cancels the pending reconnect, if any. Must be called while holding the lock.
+         */
+        private void CancelPendingReconnect()
+        {
+            reconnectCancellationTokenSource?.Cancel();
+            reconnectCancellationTokenSource = null;
         }
     }
 }

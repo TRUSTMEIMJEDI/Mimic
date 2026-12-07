@@ -1,5 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Text.Json;
+using System.Threading.Tasks;
 using System.Web;
 
 namespace Conduit
@@ -12,6 +15,13 @@ namespace Conduit
      */
     class HubConnectionHandler
     {
+        // Rift pings every 10s and answers our pings, so a connection that stays silent for this long is dead.
+        private static readonly TimeSpan KEEP_ALIVE_TIMEOUT = TimeSpan.FromSeconds(20);
+
+        // Guards connections, socket, league and hasClosed. HandleMessage runs on the Rift receive thread,
+        // while Close can be called from the League thread.
+        private readonly object sync = new object();
+
         private WebSocketConnection socket;
         private LeagueConnection league;
         private Dictionary<string, MobileConnectionHandler> connections = new Dictionary<string, MobileConnectionHandler>();
@@ -27,7 +37,8 @@ namespace Conduit
             socket = new WebSocketConnection(
                 Program.HUB_WS
                     + "?token=" + HttpUtility.UrlEncode(Persistence.GetHubToken())
-                    + "&publicKey=" + HttpUtility.UrlEncode(CryptoHelpers.ExportPublicKey())
+                    + "&publicKey=" + HttpUtility.UrlEncode(CryptoHelpers.ExportPublicKey()),
+                keepAliveTimeout: KEEP_ALIVE_TIMEOUT
             );
 
             socket.OnMessage += HandleMessage;
@@ -38,14 +49,48 @@ namespace Conduit
                 // This means that in all cases, anyone listening to the closure event does
                 // not have to close us. They only need to call Close on us if we want to
                 // terminate a connection that is still stable.
-                if (!hasClosed)
+                bool closedByUs;
+                lock (sync) closedByUs = hasClosed;
+
+                if (!closedByUs)
                 {
-                    OnClose?.Invoke();
                     Close();
+                    OnClose?.Invoke();
                 }
             };
+        }
 
-            socket.Connect();
+        /**
+         * Whether the connection to the hub is currently open.
+         */
+        public bool IsOpen
+        {
+            get
+            {
+                lock (sync) return !hasClosed && socket != null && socket.IsOpen;
+            }
+        }
+
+        /**
+         * Opens the connection to the hub. Throws if it could not be opened. Throws an
+         * UnauthorizedAccessException if Rift rejected our token.
+         */
+        public async Task ConnectAsync()
+        {
+            var current = socket;
+            if (current == null) throw new InvalidOperationException("Connection was closed.");
+
+            try
+            {
+                await current.ConnectAsync();
+            }
+            // Rift answers 401 for a missing/unknown token. Older Rift versions answer 400 for a malformed one.
+            catch (Exception e) when (current.HandshakeStatusCode == HttpStatusCode.Unauthorized
+                || current.HandshakeStatusCode == HttpStatusCode.Forbidden
+                || current.HandshakeStatusCode == HttpStatusCode.BadRequest)
+            {
+                throw new UnauthorizedAccessException("Rift rejected our token.", e);
+            }
         }
 
         /**
@@ -53,54 +98,70 @@ namespace Conduit
          */
         public void Close()
         {
-            if (hasClosed) return;
-            hasClosed = true;
+            WebSocketConnection closingSocket;
+            List<MobileConnectionHandler> closingConnections;
 
-            // Close socket.
-            socket.Close();
+            lock (sync)
+            {
+                if (hasClosed) return;
+                hasClosed = true;
 
-            // Call destructors for mobile connections.
-            foreach (var connection in connections.Values) connection.OnClose();
+                closingSocket = socket;
+                closingConnections = new List<MobileConnectionHandler>(connections.Values);
 
-            // Release resources.
-            socket = null;
-            league = null;
+                // Release resources.
+                socket = null;
+                league = null;
+                connections.Clear();
+            }
 
-            connections.Clear();
-            connections = null;
+            // Close the socket and call destructors for mobile connections outside of the lock.
+            closingSocket?.Close();
+            closingSocket?.Dispose();
+            foreach (var connection in closingConnections) connection.OnClose();
         }
 
         private void HandleMessage(string data)
         {
-            // Messages can still arrive while we are closing.
-            if (hasClosed) return;
-
             dynamic contents = SimpleJson.DeserializeObject(data);
             if (!(contents is JsonArray)) return;
 
-            // We got a new connection!
-            if (contents[0] == (long) RiftOpcode.Open)
+            MobileConnectionHandler target;
+            lock (sync)
             {
-                if (connections.ContainsKey(contents[1])) return;
+                // Messages can still arrive while we are closing.
+                if (hasClosed) return;
 
-                connections.Add(contents[1], new MobileConnectionHandler(league, msg =>
+                string peer = contents[1];
+
+                // We got a new connection!
+                if (contents[0] == (long) RiftOpcode.Open)
                 {
-                    socket?.Send("[" + (long) RiftOpcode.Reply + ",\"" + contents[1] + "\"," + msg + "]");
-                }));
-            }
-            else if (contents[0] == (long) RiftOpcode.Message)
-            {
-                if (!connections.ContainsKey(contents[1])) return;
-            
-                connections[contents[1]].HandleMessage(contents[2]);
-            }
-            else if (contents[0] == (long) RiftOpcode.Close)
-            {
-                if (!connections.ContainsKey(contents[1])) return;
+                    if (connections.ContainsKey(peer)) return;
 
-                connections[contents[1]].OnClose();
-                connections.Remove(contents[1]);
+                    var hubSocket = socket;
+                    connections.Add(peer, new MobileConnectionHandler(league, msg =>
+                    {
+                        hubSocket.Send("[" + (long) RiftOpcode.Reply + "," + JsonSerializer.Serialize(peer) + "," + msg + "]");
+                    }));
+                    return;
+                }
+
+                if (!connections.TryGetValue(peer, out target)) return;
+
+                if (contents[0] == (long) RiftOpcode.Close)
+                {
+                    connections.Remove(peer);
+                }
+                else if (contents[0] != (long) RiftOpcode.Message)
+                {
+                    return;
+                }
             }
+
+            // Run the handlers outside of the lock, they may take a while (decryption, approval prompt).
+            if (contents[0] == (long) RiftOpcode.Close) target.OnClose();
+            else target.HandleMessage(contents[2]);
         }
     }
 

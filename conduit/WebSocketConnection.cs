@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.IO;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
@@ -16,23 +17,51 @@ namespace Conduit
      * - Send() never blocks; messages are queued and sent in order by a single background loop.
      * - OnMessage is raised for every text message, one at a time and in order, on a background thread.
      * - OnClose is raised exactly once when an opened connection ends, for whatever reason.
+     * - If the outgoing queue overflows (the peer stopped reading), the connection is closed so that
+     *   it gets re-established cleanly instead of buffering without bound or silently dropping messages.
      */
-    class WebSocketConnection
+    class WebSocketConnection : IDisposable
     {
+        private const int MAX_QUEUED_MESSAGES = 4096;
+
         private readonly ClientWebSocket socket = new ClientWebSocket();
         private readonly Uri uri;
         private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
-        private readonly Channel<string> outgoing = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+        private readonly Channel<string> outgoing = Channel.CreateBounded<string>(new BoundedChannelOptions(MAX_QUEUED_MESSAGES)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.Wait // makes TryWrite return false when full
+        });
         private int closeRaised;
+        private int closeRequested;
 
         public event Action<string> OnMessage;
         public event Action OnClose;
 
-        public WebSocketConnection(string url, string subProtocol = null)
+        /**
+         * Creates a new connection. If keepAliveTimeout is given, the connection sends a ping every
+         * keepAliveTimeout and is aborted if the peer does not answer in time, so that silently dropped
+         * connections (sleep, Wi-Fi changes) are noticed. Only use it for peers that answer pings.
+         */
+        public WebSocketConnection(string url, string subProtocol = null, TimeSpan? keepAliveTimeout = null)
         {
             uri = new Uri(url);
             if (subProtocol != null) socket.Options.AddSubProtocol(subProtocol);
+
+            if (keepAliveTimeout != null)
+            {
+                socket.Options.KeepAliveInterval = keepAliveTimeout.Value;
+                socket.Options.KeepAliveTimeout = keepAliveTimeout.Value;
+            }
+
+            // Lets callers see the HTTP status of a rejected handshake (e.g. 401 for an invalid token).
+            socket.Options.CollectHttpResponseDetails = true;
         }
+
+        /**
+         * The HTTP status code of the opening handshake. Useful to inspect why ConnectAsync failed.
+         */
+        public HttpStatusCode HandshakeStatusCode => socket.HttpStatusCode;
 
         /**
          * Whether the connection is currently open.
@@ -61,14 +90,22 @@ namespace Conduit
          */
         public void Connect()
         {
+            ConnectAsync().GetAwaiter().GetResult();
+        }
+
+        /**
+         * Opens the connection. Completes once it is open, and throws if it could not be opened.
+         */
+        public async Task ConnectAsync()
+        {
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
-                socket.ConnectAsync(uri, timeout.Token).GetAwaiter().GetResult();
+                await socket.ConnectAsync(uri, timeout.Token);
             }
 
-            Task.Run(ReceiveLoop);
-            Task.Run(SendLoop);
+            _ = Task.Run(ReceiveLoop);
+            _ = Task.Run(SendLoop);
         }
 
         /**
@@ -76,7 +113,33 @@ namespace Conduit
          */
         public void Send(string message)
         {
-            outgoing.Writer.TryWrite(message);
+            if (outgoing.Writer.TryWrite(message)) return;
+
+            // Either we are closing (ignore), or the queue is full because the peer is not keeping up.
+            if (socket.State == WebSocketState.Open && Interlocked.Exchange(ref closeRequested, 1) == 0)
+            {
+                DebugLogger.Global.WriteWarning($"Outgoing queue to {uri.Host} is full, closing the connection.");
+                Task.Run(Close);
+            }
+        }
+
+        /**
+         * Releases the underlying socket without raising OnClose. Safe to call more than once.
+         */
+        public void Dispose()
+        {
+            outgoing.Writer.TryComplete();
+
+            try
+            {
+                cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed.
+            }
+
+            socket.Dispose();
         }
 
         /**

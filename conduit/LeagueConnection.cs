@@ -1,8 +1,9 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Conduit
@@ -14,11 +15,26 @@ namespace Conduit
      */
     class LeagueConnection
     {
-        private static HttpClient HTTP_CLIENT;
+        // Retry quickly while League isn't running (that check is cheap), back off when League is running
+        // but we fail to connect to it (e.g. while it is still booting).
+        private static readonly TimeSpan NOT_RUNNING_RETRY_DELAY = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan MIN_FAILED_RETRY_DELAY = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan MAX_FAILED_RETRY_DELAY = TimeSpan.FromSeconds(15);
+
+        // The League client uses a self-signed certificate on localhost.
+        private static readonly HttpClient HTTP_CLIENT = new HttpClient(new HttpClientHandler()
+        {
+            ServerCertificateCustomValidationCallback = (a, b, c, d) => true
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(20)
+        };
 
         private WebSocketConnection socketConnection;
-        private Tuple<Process, string, string> processInfo;
-        private bool connected;
+        private volatile string port;
+        private volatile AuthenticationHeaderValue authorization;
+        private volatile bool connected;
+        private int connectLoopRunning;
 
         public event Action OnConnected;
         public event Action OnDisconnected;
@@ -35,14 +51,7 @@ namespace Conduit
          */
         public LeagueConnection()
         {
-            // The League client uses a self-signed certificate on localhost.
-            HTTP_CLIENT = new HttpClient(new HttpClientHandler()
-            {
-                ServerCertificateCustomValidationCallback = (a, b, c, d) => true
-            });
-
-            // Run after a slight delay.
-            Task.Delay(2000).ContinueWith(e => TryConnectOrRetry());
+            StartConnectLoop();
         }
 
         /**
@@ -54,76 +63,125 @@ namespace Conduit
         }
 
         /**
-         * Tries to connect to a currently running league process. Called
-         * by the connection timer every 5 seconds.
+         * Starts the background loop that keeps trying to connect to League until it succeeds.
+         * Does nothing if the loop is already running.
          */
-        private void TryConnect()
+        private void StartConnectLoop()
         {
+            if (Interlocked.Exchange(ref connectLoopRunning, 1) == 1) return;
+
+            Task.Run(async () =>
+            {
+                var failedDelay = MIN_FAILED_RETRY_DELAY;
+
+                try
+                {
+                    while (!connected)
+                    {
+                        var result = await TryConnect();
+                        if (result == ConnectResult.Connected) break;
+
+                        if (result == ConnectResult.NotRunning)
+                        {
+                            failedDelay = MIN_FAILED_RETRY_DELAY;
+                            await Task.Delay(NOT_RUNNING_RETRY_DELAY);
+                        }
+                        else
+                        {
+                            await Task.Delay(failedDelay);
+                            failedDelay = TimeSpan.FromMilliseconds(Math.Min(failedDelay.TotalMilliseconds * 1.5, MAX_FAILED_RETRY_DELAY.TotalMilliseconds));
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    DebugLogger.Global.WriteError($"League connect loop crashed: {e}");
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref connectLoopRunning, 0);
+                }
+
+                // We may have been disconnected again while the loop was finishing up.
+                if (!connected) StartConnectLoop();
+            });
+        }
+
+        /**
+         * Tries to connect to a currently running league process.
+         */
+        private async Task<ConnectResult> TryConnect()
+        {
+            // Check league status, abort if league is not running.
+            var status = LeagueUtils.GetLeagueStatus();
+            if (status == null) return ConnectResult.NotRunning;
+
+            var socket = new WebSocketConnection("wss://127.0.0.1:" + status.Value.Port + "/", "wamp");
+
             try
             {
-                // We're already connected.
-                if (connected) return;
+                socket.SetBasicAuth("riot", status.Value.AuthToken);
+                socket.AcceptAnyCertificate();
+                socket.OnMessage += HandleMessage;
+                socket.OnClose += () => HandleDisconnect(socket);
+                await socket.ConnectAsync();
 
-                // Check league status, abort if league is not running.
-                var status = LeagueUtils.GetLeagueStatus();
-                if (status == null) return;
-
-                // Set the password and base address for our httpclient so we don't have to specify it every time.
-                var byteArray = Encoding.ASCII.GetBytes("riot:" + status.Item2);
-                HTTP_CLIENT.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(byteArray));
-
-                // Connect to our websocket.
-                socketConnection = new WebSocketConnection("wss://127.0.0.1:" + status.Item3 + "/", "wamp");
-                socketConnection.SetBasicAuth("riot", status.Item2);
-
-                socketConnection.AcceptAnyCertificate();
-                socketConnection.OnMessage += HandleMessage;
-                socketConnection.OnClose += HandleDisconnect;
-                socketConnection.Connect();
                 // Subscribe to Json API events from the LCU.
-                socketConnection.Send("[5,\"OnJsonApiEvent\"]");
+                socket.Send("[5,\"OnJsonApiEvent\"]");
+            }
+            catch (Exception e)
+            {
+                socket.Dispose();
+                DebugLogger.Global.WriteError($"Exception occurred trying to connect to League of Legends: {e}");
+                return ConnectResult.Failed;
+            }
 
-                // Update local state.
-                processInfo = status;
-                connected = true;
+            // Update local state.
+            authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("riot:" + status.Value.AuthToken)));
+            port = status.Value.Port;
+            socketConnection = socket;
+            connected = true;
 
-                // Emit our events.
+            // Emit our events.
+            try
+            {
                 OnConnected?.Invoke();
             }
             catch (Exception e)
             {
-                processInfo = null;
-                connected = false;
-                DebugLogger.Global.WriteError($"Exception occurred trying to connect to League of Legends: {e.ToString()}");
+                DebugLogger.Global.WriteError($"Exception in OnConnected handler: {e}");
             }
-        }
 
-        /**
-         * Wrapper around TryConnect that will retry after a fixed delay if the connection fails.
-         */
-        private void TryConnectOrRetry()
-        {
-            if (connected) return;
-            TryConnect();
-
-            // Call this function again 2s later.
-            Task.Delay(2000).ContinueWith(a => TryConnectOrRetry());
+            return ConnectResult.Connected;
         }
 
         /**
          * Called when our websocket connection is closed. Responsible for updating internal state.
          */
-        private void HandleDisconnect()
+        private void HandleDisconnect(WebSocketConnection socket)
         {
+            socket.Dispose();
+
+            // Ignore stale sockets.
+            if (socketConnection != socket) return;
+
             // Update internal state.
-            processInfo = null;
             connected = false;
+            port = null;
+            authorization = null;
             socketConnection = null;
 
             // Notify observers.
-            OnDisconnected?.Invoke();
+            try
+            {
+                OnDisconnected?.Invoke();
+            }
+            catch (Exception e)
+            {
+                DebugLogger.Global.WriteError($"Exception in OnDisconnected handler: {e}");
+            }
 
-            TryConnectOrRetry();
+            StartConnectLoop();
         }
 
         /**
@@ -131,113 +189,90 @@ namespace Conduit
          */
         private void HandleMessage(string data)
         {
-            var payload = SimpleJson.DeserializeObject<JsonArray>(data);
+            // Nobody is listening (no phones connected), don't bother parsing.
+            var handlers = OnWebsocketEvent;
+            if (handlers == null) return;
 
-            // Abort if this is not a OnJsonApiEvent.
-            if (payload.Count != 3) return;
-            if ((long)payload[0] != 8 || !((string)payload[1]).Equals("OnJsonApiEvent")) return;
-
-            // Invoke our listeners.
-            var ev = (dynamic)payload[2];
-            OnWebsocketEvent?.Invoke(new OnWebsocketEventArgs()
+            // JsonDocument tokenizes into pooled buffers without building an object graph, which is much
+            // cheaper than a full dynamic deserialization for the many events no phone is interested in.
+            using (var document = JsonDocument.Parse(data))
             {
-                Path = ev["uri"],
-                Type = ev["eventType"],
-                Data = ev["eventType"] == "Delete" ? null : ev["data"]
-            });
-        }
+                var payload = document.RootElement;
 
-        /**
-         * Functionally similar to Get, but does not attempt to transform the
-         * result into a JSON object. Instead, it returns the raw bytes.
-         */
-        public async Task<byte[]> GetAsset(string url)
-        {
-            if (!connected) throw new InvalidOperationException("Not connected to LCU");
+                // Abort if this is not a OnJsonApiEvent.
+                if (payload.ValueKind != JsonValueKind.Array || payload.GetArrayLength() != 3) return;
+                if (payload[0].ValueKind != JsonValueKind.Number || payload[0].GetInt64() != 8) return;
+                if (payload[1].ValueKind != JsonValueKind.String || payload[1].GetString() != "OnJsonApiEvent") return;
 
-            var res = await HTTP_CLIENT.GetAsync("https://127.0.0.1:" + processInfo.Item3 + url);
-            return await res.Content.ReadAsByteArrayAsync();
-        }
+                var ev = payload[2];
+                if (ev.ValueKind != JsonValueKind.Object) return;
+                if (!ev.TryGetProperty("uri", out var uri) || uri.ValueKind != JsonValueKind.String) return;
 
-        /**
-         * Performs a GET request on the specified URL.
-         */
-        public async Task<dynamic> Get(string url)
-        {
-            if (!connected) throw new InvalidOperationException("Not connected to LCU");
+                var type = ev.TryGetProperty("eventType", out var eventType) && eventType.ValueKind == JsonValueKind.String ? eventType.GetString() : "";
+                var hasData = type != "Delete" && ev.TryGetProperty("data", out _);
 
-            var res = await HTTP_CLIENT.GetAsync("https://127.0.0.1:" + processInfo.Item3 + url);
-            var stringContent = await res.Content.ReadAsStringAsync();
-
-            if (res.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-            return SimpleJson.DeserializeObject(stringContent);
-        }
-
-        /**
-         * Observes the specified path. The specified handler gets invoked with the initial, current value.
-         * After that, the handler will get invoked whenever the value at the specified URL changes.
-         */
-        public async void Observe(string url, Action<dynamic> handler)
-        {
-            // Listen to new websocket events and handle them if they're appropriate.
-            OnWebsocketEvent += data =>
-            {
-                if (data.Path == url) handler(data.Data);
-            };
-
-            // If we are currently connected, initially populate.
-            // Else, wait for the connect and then initially populate.
-            if (connected)
-            {
-                // We are currently connected, handle it immediately.
-                handler(await Get(url));
-            }
-            else
-            {
-                Action connectHandler = null;
-                connectHandler = async () =>
-                {
-                    OnConnected -= connectHandler;
-                    handler(await Get(url));
-                };
-
-                // Wait for the next connected event.
-                OnConnected += connectHandler;
+                // Invoke our listeners. The raw data JSON is only extracted (once) if a listener asks for it.
+                // Listeners run synchronously, before the document is disposed.
+                handlers(new OnWebsocketEventArgs(uri.GetString(), type, () => hasData ? ev.GetProperty("data").GetRawText() : "null"));
             }
         }
 
         /**
          * Performs a request with the specified method on the specified URL with the specified body.
+         * Throws if we are not connected to League.
          */
         public Task<HttpResponseMessage> Request(string method, string url, string body)
         {
-            if (!connected) throw new InvalidOperationException("Not connected to LCU");
+            var currentPort = port;
+            var currentAuthorization = authorization;
+            if (!connected || currentPort == null || currentAuthorization == null) throw new InvalidOperationException("Not connected to LCU");
 
-            return HTTP_CLIENT.SendAsync(new HttpRequestMessage(new HttpMethod(method), "https://127.0.0.1:" + processInfo.Item3 + url)
+            var request = new HttpRequestMessage(new HttpMethod(method), "https://127.0.0.1:" + currentPort + url)
             {
                 Content = body == null ? null : new StringContent(body, Encoding.UTF8, "application/json")
-            });
+            };
+            // Set per request instead of on the shared client, which is not safe while requests are in flight.
+            request.Headers.Authorization = currentAuthorization;
+
+            return HTTP_CLIENT.SendAsync(request);
+        }
+
+        private enum ConnectResult
+        {
+            Connected,
+            NotRunning,
+            Failed
         }
     }
 
     /**
-     * Represents an OnJsonApiEvent sent by the websocket API.
+     * Represents an OnJsonApiEvent sent by the websocket API. Only valid while the event is being dispatched.
      */
     public class OnWebsocketEventArgs : EventArgs
     {
+        private readonly Lazy<string> dataJson;
+
+        public OnWebsocketEventArgs(string path, string type, Func<string> dataJson)
+        {
+            Path = path;
+            Type = type;
+            this.dataJson = new Lazy<string>(dataJson, LazyThreadSafetyMode.None);
+        }
+
         /**
          * The path that was modified.
          */
-        public string Path { get; set; }
+        public string Path { get; }
 
         /**
          * The type of the modification (Create/Update/Delete).
          */
-        public string Type { get; set; }
+        public string Type { get; }
 
         /**
-         * The payload of the event. May be null.
+         * The raw JSON of the payload of the event, or "null" if there is none. Computed once on first
+         * access and shared between all listeners.
          */
-        public dynamic Data { get; set; }
+        public string DataJson => dataJson.Value;
     }
 }

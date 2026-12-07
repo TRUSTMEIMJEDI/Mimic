@@ -38,65 +38,6 @@ namespace Conduit
         }
 
         /**
-         * Decrypts the specified base64 string of encoded values + ivs using the specified AES key.
-         */
-        public static string DecryptAES(byte[] key, string base64)
-        {
-            string[] parts = base64.Split(':');
-            byte[] iv = Convert.FromBase64String(parts[0]);
-            byte[] payload = Convert.FromBase64String(parts[1]);
-
-            using (Aes aesAlg = Aes.Create())
-            {
-                aesAlg.Key = key;
-                aesAlg.IV = iv;
-
-                // Create a decryptor to perform the stream transform.
-                ICryptoTransform decryptor = aesAlg.CreateDecryptor(aesAlg.Key, aesAlg.IV);
-
-                // Create the streams used for decryption.
-                using (MemoryStream msDecrypt = new MemoryStream(payload))
-                using (CryptoStream csDecrypt = new CryptoStream(msDecrypt, decryptor, CryptoStreamMode.Read))
-                using (StreamReader srDecrypt = new StreamReader(csDecrypt))
-                {
-                    return srDecrypt.ReadToEnd();
-                }
-            }
-        }
-
-        /**
-         * Encrypts the specified message using the specified key and a random IV.
-         */
-        public static string EncryptAES(byte[] key, string payload)
-        {
-            using (Aes aesAlg = Aes.Create())
-            {
-                // Get 16 random bytes for our IV.
-                var iv = new byte[16];
-                RandomNumberGenerator.Fill(iv);
-
-                aesAlg.Key = key;
-                aesAlg.IV = iv;
-
-                // Create an encryptor to perform the stream transform.
-                ICryptoTransform encryptor = aesAlg.CreateEncryptor(aesAlg.Key, aesAlg.IV);
-
-                // Create the streams used for encryption.
-                using (MemoryStream msEncrypt = new MemoryStream())
-                {
-                    using (CryptoStream csEncrypt = new CryptoStream(msEncrypt, encryptor, CryptoStreamMode.Write))
-                    using (StreamWriter swEncrypt = new StreamWriter(csEncrypt))
-                    {
-                        //Write all data to the stream.
-                        swEncrypt.Write(payload);
-                    }
-
-                    return Convert.ToBase64String(iv) + ":" + Convert.ToBase64String(msEncrypt.ToArray());
-                }
-            }
-        }
-
-        /**
          * Helper to export the specified RSACryptoServiceProvider to a base64 ASN.1 format.
          * Adapted from this stackoverflow answer: https://stackoverflow.com/questions/28406888/c-sharp-rsa-public-key-output-not-correct/28407693#28407693
          */
@@ -225,6 +166,54 @@ namespace Conduit
                     stream.Write(value[i]);
                 }
             }
+        }
+    }
+
+    /**
+     * AES-256-CBC session with a single mobile peer. The key is fixed for the lifetime of the
+     * connection, so the Aes instance is created once and reused for every message instead of
+     * rebuilding the key schedule and a stream chain per message. Messages use the format
+     * "base64(iv):base64(ciphertext)" with PKCS7 padding.
+     */
+    sealed class AesSession : IDisposable
+    {
+        private readonly Aes aes = Aes.Create();
+        private readonly object sync = new object();
+
+        public AesSession(byte[] key)
+        {
+            aes.Key = key;
+        }
+
+        public string Encrypt(string payload)
+        {
+            var iv = new byte[16];
+            RandomNumberGenerator.Fill(iv);
+
+            byte[] encrypted;
+            // Messages are sent from both the League event thread and the Rift receive thread.
+            lock (sync) encrypted = aes.EncryptCbc(Encoding.UTF8.GetBytes(payload), iv);
+
+            return Convert.ToBase64String(iv) + ":" + Convert.ToBase64String(encrypted);
+        }
+
+        public string Decrypt(string message)
+        {
+            var separator = message.IndexOf(':');
+            if (separator < 0) throw new CryptographicException("Malformed encrypted message.");
+
+            var iv = Convert.FromBase64String(message.Substring(0, separator));
+            var payload = Convert.FromBase64String(message.Substring(separator + 1));
+
+            byte[] decrypted;
+            lock (sync) decrypted = aes.DecryptCbc(payload, iv);
+
+            return Encoding.UTF8.GetString(decrypted);
+        }
+
+        public void Dispose()
+        {
+            lock (sync) aes.Dispose();
         }
     }
 }
