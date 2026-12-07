@@ -9,7 +9,7 @@
                 <div class="header">Match Found</div>
 
                 <lcu-button @click="accept" type="confirm" class="accept-button" :disabled="hasResponded">
-                    Accept!
+                    Accept!<template v-if="!hasResponded"> ({{ secondsLeft }}s)</template>
                 </lcu-button>
 
                 <lcu-button @click="decline" class="decline-button" :disabled="hasResponded">
