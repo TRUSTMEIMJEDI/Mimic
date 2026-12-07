@@ -151,6 +151,13 @@ export default defineComponent({
         /**
          * @returns whether or not we can trigger a prompt for the user to add this application to their homescreen (android only)
          */
+        /**
+         * @returns whether the party is currently searching for a match
+         */
+        isSearching(): boolean {
+            return !!(this.matchmakingState && this.matchmakingState.isCurrentlyInQueue);
+        },
+
         canTriggerHomescreenPrompt(): boolean {
             return !!((<any>window).installPrompt);
         }
@@ -266,6 +273,13 @@ export default defineComponent({
          */
         joinMatchmaking() {
             this.root.request("/lol-lobby/v2/lobby/matchmaking/search", "POST");
+        },
+
+        /**
+         * Stops searching for a match. The party stays together in the lobby.
+         */
+        cancelMatchmaking() {
+            this.root.request("/lol-lobby/v2/lobby/matchmaking/search", "DELETE");
         },
 
         /**

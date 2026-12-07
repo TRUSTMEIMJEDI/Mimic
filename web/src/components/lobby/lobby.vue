@@ -22,7 +22,8 @@
                         <span class="info">{{ lobbySubtitle }}</span>
                     </div>
 
-                    <highlightable><i @click="leaveLobby()" class="ion-android-close"></i></highlightable>
+                    <!-- Stays above the queue overlay, so the lobby can be left while searching. -->
+                    <highlightable class="above-queue"><i @click="leaveLobby()" class="ion-android-close"></i></highlightable>
                 </div>
 
                 <transition-group tag="span" enter-active-class="slideInLeft" leave-active-class="slideOutRight">
@@ -55,8 +56,11 @@
                         :summoner-id="state.localMember.summonerId">
                 </quick-play-slots>
 
+                <!-- While searching: stays above the queue overlay, so the search can be cancelled from here. -->
+                <lcu-button v-if="isSearching" class="queue-button above-queue" @click="cancelMatchmaking()">Cancel Search</lcu-button>
+
                 <!-- We can join matchmaking if we can start, and we are the owner -->
-                <lcu-button class="queue-button" @click="joinMatchmaking()" :disabled="!(state.canStartActivity && queueDodgeTime === -1 && state.localMember.isLeader)">
+                <lcu-button v-else class="queue-button" @click="joinMatchmaking()" :disabled="!(state.canStartActivity && queueDodgeTime === -1 && state.localMember.isLeader)">
                     <template v-if="queueDodgeTime === -1">Find Match</template>
                     <template v-else>Blocked {{ formatSeconds(queueDodgeTime) }}</template>
                 </lcu-button>
@@ -178,6 +182,10 @@
             padding-top 2px
             font-size 40px
             margin-right 10px
+
+    .above-queue
+        position relative
+        z-index 101 // above .queue-overlay
 
     .queue-button
         margin 10px
