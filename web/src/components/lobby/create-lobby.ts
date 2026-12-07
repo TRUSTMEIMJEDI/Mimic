@@ -74,6 +74,11 @@ export default defineComponent({
         };
     },
 
+    unmounted() {
+        // Confirm swaps this view out while a field may still have focus, so blur never fires.
+        this.setTyping(false);
+    },
+
     mounted() {
         this.root.observe("/lol-game-queues/v1/queues", data => {
             this.queues = data.status === 200 ? data.content : [];

@@ -39,6 +39,24 @@ namespace Conduit
          */
         public event Action Identified;
 
+        /**
+         * The phone's device identity from its handshake, or null before it.
+         */
+        public string Identity { get; private set; }
+
+        // Devices disconnected from the Debug window, with when. Their next handshake is refused once, so the
+        // phone stops reconnecting on its own instead of coming straight back. Connecting again by hand works.
+        private static readonly ConcurrentDictionary<string, DateTime> kicked = new ConcurrentDictionary<string, DateTime>();
+        private static readonly TimeSpan KICK_DURATION = TimeSpan.FromMinutes(5);
+
+        /**
+         * Refuses the next automatic reconnect of the device with this identity (within a few minutes).
+         */
+        public static void Kick(string identity)
+        {
+            if (identity != null) kicked[identity] = DateTime.UtcNow;
+        }
+
         public MobileConnectionHandler(LeagueConnection league, SendMessageDelegate send)
         {
             this.league = league;
@@ -107,7 +125,15 @@ namespace Conduit
 
                 Device = (string) contents["device"];
                 Browser = (string) contents["browser"];
+                Identity = (string) contents["identity"];
                 Identified?.Invoke();
+
+                // Disconnected from the Debug window moments ago: refuse once, which makes the phone give up reconnecting.
+                if (kicked.TryRemove(Identity, out var kickedAt) && DateTime.UtcNow - kickedAt < KICK_DURATION)
+                {
+                    this.SendRaw("[" + (long) MobileOpcode.SecretResponse + ",false]");
+                    return;
+                }
 
                 // If this device is already approved, immediately respond.
                 if (Persistence.IsDeviceApproved(contents["identity"]))

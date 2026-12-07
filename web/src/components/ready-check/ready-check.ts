@@ -55,9 +55,15 @@ export default defineComponent({
         };
         document.body.addEventListener("touchstart", unlock);
         document.body.addEventListener("click", unlock);
+        (this as unknown as { unlockSound?: () => void }).unlockSound = unlock;
     },
 
     unmounted() {
+        const unlock = (this as unknown as { unlockSound?: () => void }).unlockSound;
+        if (unlock) {
+            document.body.removeEventListener("touchstart", unlock);
+            document.body.removeEventListener("click", unlock);
+        }
         this.stopAlert();
         this.stopCountdown();
     },

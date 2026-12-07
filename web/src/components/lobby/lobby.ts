@@ -230,7 +230,6 @@ export default defineComponent({
 
             // Load queue/map info.
             const queueInfo = await this.root.request("/lol-game-queues/v1/queues/" + state.gameConfig.queueId);
-            this.queueName = queueInfo.status === 200 ? queueInfo.content.description : "";
 
             const mapInfo = await this.root.request("/lol-maps/v1/map/" + state.gameConfig.mapId);
 

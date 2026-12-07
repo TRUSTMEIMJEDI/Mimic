@@ -201,6 +201,7 @@ namespace Conduit
 
             // Update internal state.
             connected = false;
+            detected = false;
             port = null;
             authorization = null;
             socketConnection = null;

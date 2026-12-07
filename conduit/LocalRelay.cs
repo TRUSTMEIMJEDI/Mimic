@@ -78,6 +78,9 @@ namespace Conduit
 
             // RunAsync notices the closed socket, removes the peer and raises PhonesChanged.
             DebugLogger.Global.WriteMessage("LocalRelay: disconnecting phone " + peer.Address + " on request.");
+
+            // Without this, the phone would reconnect on its own right away (approved devices need no prompt).
+            MobileConnectionHandler.Kick(peer.Handler?.Identity);
             peer.Close();
             return true;
         }
