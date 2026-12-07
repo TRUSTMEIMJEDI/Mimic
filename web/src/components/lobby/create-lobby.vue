@@ -5,7 +5,46 @@
             <span>Create Lobby</span>
         </div>
 
-        <div class="sections">
+        <!-- Matchmaking queues or custom games. -->
+        <div class="mode-tabs">
+            <a :class="{ active: mode === 'queue' }" @click="mode = 'queue'">Matchmaking</a>
+            <a :class="{ active: mode === 'custom' }" @click="mode = 'custom'">Custom</a>
+        </div>
+
+        <!-- Custom games: a tab per map, like matchmaking, then the game type, then name and password. -->
+        <template v-if="mode === 'custom'">
+            <div class="sections">
+                <div class="section" v-for="mapId in customMaps" :key="mapId">
+                    <img @click="selectCustomMap(mapId)" :src="customMapIcon(mapId, 'default')">
+                    <img :class="customMapId !== mapId && 'hide'" @click="selectCustomMap(mapId)" :src="customMapIcon(mapId, 'active')">
+                </div>
+            </div>
+
+            <div class="section-title">
+                {{ customMapTitle }}
+            </div>
+
+            <div class="queues custom-queues">
+                <span class="list-label" v-if="customQueuesForMap.length">Game type</span>
+                <a class="queue" v-for="queue in customQueuesForMap" :key="queue.id"
+                   :class="customQueueId === queue.id && 'selected'" @click="customQueueId = queue.id">
+                    <div class="diamond-outer">
+                        <div class="diamond-inner"></div>
+                    </div>
+                    <span>{{ gameTypeName(queue) }}</span>
+                </a>
+                <p v-if="!customQueues.length" class="empty">No custom games are available right now.</p>
+            </div>
+
+            <div class="custom-fields">
+                <input v-model="customName" placeholder="Lobby name (optional)" maxlength="40"
+                       @focus="setTyping(true)" @blur="setTyping(false)">
+                <input v-model="customPassword" placeholder="Password (optional)" maxlength="40"
+                       @focus="setTyping(true)" @blur="setTyping(false)">
+            </div>
+        </template>
+
+        <div class="sections" v-if="mode === 'queue'">
             <div class="section" v-for="section in sections">
                 <img
                         @click="selectSection(section)"
@@ -18,11 +57,11 @@
             </div>
         </div>
 
-        <div class="section-title">
+        <div class="section-title" v-if="mode === 'queue'">
             {{ sectionTitle }}
         </div>
 
-        <div class="queues" v-if="selectedSection">
+        <div class="queues" v-if="mode === 'queue' && selectedSection">
             <a
                 class="queue"
                 v-for="queue in availableQueues[selectedSection]"
@@ -37,7 +76,7 @@
         </div>
 
         <div class="create">
-            <lcu-button @click="createLobby">
+            <lcu-button @click="createLobby" :disabled="mode === 'custom' && !customQueueId">
                 Confirm
             </lcu-button>
         </div>
@@ -179,4 +218,59 @@
         display flex
         justify-content center
         padding-bottom 20px
+
+    .mode-tabs
+        display flex
+        margin 20px 40px 0 40px
+        border-bottom 1px solid rgba(200, 170, 110, 0.4)
+
+        a
+            flex 1
+            text-align center
+            padding 24px 0
+            font-family "LoL Display", serif
+            font-size 44px
+            letter-spacing 0.08em
+            text-transform uppercase
+            color #a09b8c
+            border-bottom 4px solid transparent
+
+            &.active
+                color #f0e6d3
+                border-bottom-color #c8aa6e
+
+    // The game type list takes the free space and scrolls, keeping name and password at the bottom.
+    .custom-queues
+        box-sizing border-box
+        min-height 0
+        overflow-y auto
+
+        .list-label
+            display block
+            margin-bottom 16px
+            font-family "LoL Display", serif
+            font-size 38px
+            letter-spacing 0.1em
+            text-transform uppercase
+            color #a09b8c
+
+        .empty
+            text-align center
+            font-size 40px
+            color #a09b8c
+
+    .custom-fields
+        display flex
+        flex-direction column
+        margin 0 40px 10px 40px
+
+        input
+            box-sizing border-box
+            height 100px
+            margin-bottom 20px
+            padding 0 28px
+            font-size 44px
+            color #f0e6d3
+            background rgba(1, 10, 19, 0.7)
+            border 2px solid rgba(200, 170, 110, 0.6)
 </style>

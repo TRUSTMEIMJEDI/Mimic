@@ -1,6 +1,7 @@
 import { defineComponent } from "vue";
 import { rootOf, type RootApi } from "../root/root-api";
 import { GAMEMODE_NAMES } from "@/constants";
+import { customLobbyBody, customMaps, customQueues, gameTypeName, type CustomQueue } from "./custom";
 
 /**
  * Represents a game queue, as returned by /lol-game-queues/v1/queues. The client's own
@@ -17,6 +18,9 @@ interface GameQueue {
     gameSelectCategory: string;
     gameSelectModeGroup: string;
     gameSelectPriority: number;
+    category: string;
+    numPlayersPerTeam?: number;
+    gameTypeConfig?: { id: number };
 }
 
 type MappedQueueList = { [key: string]: GameQueue[] };
@@ -39,6 +43,13 @@ const MODE_GROUPS: { [key: string]: { icon: string, title: string } } = {
 };
 const MODE_GROUP_ORDER = Object.keys(MODE_GROUPS);
 
+// Custom game maps with their tab icon and title. Other maps get the rotating game mode icon.
+const CUSTOM_MAPS: { [mapId: number]: { icon: string, title: string } } = {
+    11: { icon: "sr", title: "Summoner’s Rift" },
+    12: { icon: "ha", title: "Howling Abyss" },
+    453: { icon: "jd", title: "Classic" }
+};
+
 /**
  * Note that we only show PVP modes. Adding in a tabbing system for the few people that
  * do bots is a bit excessive, especially considering the slow queue time. Maybe if people
@@ -52,13 +63,23 @@ export default defineComponent({
             queues: [] as GameQueue[],
 
             selectedSection: "",
-            selectedQueueId: 0
+            selectedQueueId: 0,
+
+            // "queue" for matchmaking lobbies, "custom" for custom games.
+            mode: "queue" as "queue" | "custom",
+            customMapId: 0,
+            customQueueId: 0,
+            customName: "",
+            customPassword: ""
         };
     },
 
     mounted() {
         this.root.observe("/lol-game-queues/v1/queues", data => {
             this.queues = data.status === 200 ? data.content : [];
+
+            // Keep the custom game choice valid too.
+            if (!this.customQueues.some(q => q.id === this.customQueueId)) this.selectCustomMap(this.customMaps[0] || 0);
 
             // Keep the current choice if it is still offered, else go to the
             // first queue of the first tab.
@@ -126,6 +147,32 @@ export default defineComponent({
             }
 
             return MODE_GROUPS[this.selectedSection]?.title || "Rotating Game Mode";
+        },
+
+        /**
+         * Custom game types the client offers, Summoner's Rift first.
+         */
+        customQueues(): GameQueue[] {
+            return customQueues(this.queues);
+        },
+
+        /**
+         * @returns the maps that have custom games, as tabs
+         */
+        customMaps(): number[] {
+            return customMaps(this.queues);
+        },
+
+        /**
+         * @returns the custom game types on the selected map
+         */
+        customQueuesForMap(): GameQueue[] {
+            return this.customQueues.filter(q => q.mapId === this.customMapId);
+        },
+
+        customMapTitle(): string {
+            if (!this.customMapId) return "";
+            return CUSTOM_MAPS[this.customMapId]?.title || "Rotating Game Mode";
         }
     },
 
@@ -147,12 +194,58 @@ export default defineComponent({
         },
 
         /**
-         * Creates a lobby with the currently chosen queue.
+         * Selects a custom game map tab and its first game type.
+         */
+        selectCustomMap(mapId: number) {
+            this.customMapId = mapId;
+            const first = this.customQueuesForMap[0];
+            this.customQueueId = first ? first.id : 0;
+        },
+
+        /**
+         * @returns the tab icon for a custom game map, matching the matchmaking tabs
+         */
+        customMapIcon(mapId: number, extra: string) {
+            return ICON_PATHS[(CUSTOM_MAPS[mapId]?.icon || "rgm") + "-" + extra];
+        },
+
+        /**
+         * @returns the game type of a custom queue without its map, e.g. "Draft Pick"
+         */
+        gameTypeName(queue: CustomQueue): string {
+            return gameTypeName(queue);
+        },
+
+        /**
+         * Lets the name and password fields select text; the app blocks text selection elsewhere.
+         */
+        setTyping(typing: boolean) {
+            document.body.classList.toggle("in-input", typing);
+        },
+
+        /**
+         * Creates a lobby with the currently chosen queue, or a custom game lobby.
          */
         createLobby() {
+            if (this.mode === "custom") return this.createCustomLobby();
+
             this.root.request("/lol-lobby/v2/lobby", "POST", JSON.stringify({
                 queueId: this.selectedQueueId
             }));
+        },
+
+        /**
+         * Creates a custom game of the chosen type, with the optional name and password.
+         */
+        createCustomLobby() {
+            const queue = this.customQueues.find(q => q.id === this.customQueueId);
+            if (!queue) return;
+
+            this.root.request("/lol-lobby/v2/lobby", "POST", JSON.stringify(customLobbyBody(queue, this.customName, this.customPassword))).then(result => {
+                if (result.status >= 200 && result.status < 300) return;
+                const reason = result.content && typeof result.content.message === "string" ? result.content.message : "error " + result.status;
+                this.root.showNotification("Could not create the custom game: " + reason);
+            });
         }
     }
 });

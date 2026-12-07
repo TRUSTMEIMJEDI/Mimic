@@ -15,7 +15,7 @@
                     @selected="updateRoles($event)">
             </role-picker>
 
-            <div class="top" :class="{ scroll: isArena }">
+            <div class="top" :class="{ scroll: isArena || isCustom }">
                 <div class="lobby-header">
                     <div class="info">
                         <span class="header">Lobby</span>
@@ -26,8 +26,11 @@
                     <highlightable class="above-queue"><i @click="leaveLobby()" class="ion-android-close"></i></highlightable>
                 </div>
 
+                <!-- Custom games: two teams with spectators below, each with a join button. -->
+                <custom-teams v-if="isCustom" :state="state" @roles="showRolePicker(true)"></custom-teams>
+
                 <!-- Arena: small teams (three players each in Arena 3x6), each with seats to move to. -->
-                <arena-teams v-if="isArena" :state="state"></arena-teams>
+                <arena-teams v-else-if="isArena" :state="state"></arena-teams>
 
                 <transition-group v-else tag="span" enter-active-class="slideInLeft" leave-active-class="slideOutRight">
                     <lobby-member
@@ -59,8 +62,15 @@
                         :summoner-id="state.localMember.summonerId">
                 </quick-play-slots>
 
+                <!-- Custom games start directly instead of searching for a match. -->
+                <lcu-button v-if="isCustom" class="queue-button" @click="startCustomGame()"
+                            :disabled="!state.localMember.isLeader || startingCustom">
+                    <template v-if="state.localMember.isLeader">Start Game</template>
+                    <template v-else>Waiting for the host</template>
+                </lcu-button>
+
                 <!-- While searching: stays above the queue overlay, so the search can be cancelled from here. -->
-                <lcu-button v-if="isSearching" class="queue-button above-queue" @click="cancelMatchmaking()">Cancel Search</lcu-button>
+                <lcu-button v-else-if="isSearching" class="queue-button above-queue" @click="cancelMatchmaking()">Cancel Search</lcu-button>
 
                 <!-- We can join matchmaking if we can start, and we are the owner -->
                 <lcu-button v-else class="queue-button" @click="joinMatchmaking()" :disabled="!(state.canStartActivity && queueDodgeTime === -1 && state.localMember.isLeader)">
@@ -132,7 +142,7 @@
         flex-direction column
         justify-content space-between
 
-    // Arena's many teams scroll between the header and the bottom buttons.
+    // Arena's and custom games' teams scroll between the header and the bottom buttons.
     .top.scroll
         flex 1
         min-height 0

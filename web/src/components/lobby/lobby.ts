@@ -8,6 +8,8 @@ import InviteOverlay from "./invite-overlay.vue";
 import CreateLobby from "./create-lobby.vue";
 import QuickPlaySlots from "./quick-play/quick-play-slots.vue";
 import ArenaTeams from "./arena-teams.vue";
+import CustomTeams from "./custom-teams.vue";
+import type { CustomParticipant } from "./custom-teams";
 import { ARENA_GAME_MODE } from "./arena";
 import type { PlayerSlot } from "./quick-play/slots";
 import type { QueueState } from "../queue/queue";
@@ -56,7 +58,15 @@ export interface LobbyState {
         showQuickPlaySlotSelection?: boolean;
         gameMode: string;
         maxLobbySize: number;
+
+        // Custom games: two teams and spectators instead of one party.
         isCustom?: boolean;
+        maxTeamSize?: number;
+        maxLobbySpectatorCount?: number;
+        customLobbyName?: string;
+        customTeam100?: CustomParticipant[];
+        customTeam200?: CustomParticipant[];
+        customSpectators?: CustomParticipant[];
     };
     canStartActivity: boolean;
     localMember: LobbyMember;
@@ -71,7 +81,8 @@ export default defineComponent({
         LobbyInvites: InviteOverlay,
         CreateLobby,
         QuickPlaySlots,
-        ArenaTeams
+        ArenaTeams,
+        CustomTeams
     },
 
     data() {
@@ -87,6 +98,9 @@ export default defineComponent({
 
             showingInvites: false,
             creatingLobby: false,
+
+            // True while a custom game start request is on its way.
+            startingCustom: false,
 
             // Lobby updates load names first, so a newer one can finish earlier. Only the newest is applied.
             lobbyUpdates: markRaw(new LatestOnly())
@@ -164,6 +178,13 @@ export default defineComponent({
          */
         isSearching(): boolean {
             return !!(this.matchmakingState && this.matchmakingState.isCurrentlyInQueue);
+        },
+
+        /**
+         * @returns whether this is a custom game lobby
+         */
+        isCustom(): boolean {
+            return !!(this.state && this.state.gameConfig.isCustom);
         },
 
         /**
@@ -279,8 +300,31 @@ export default defineComponent({
          * Invoked from the role picker, updates the user with the new roles.
          */
         updateRoles(newRoles: any) {
+            // Custom games take one role; the client stores FILL as the second, as its own picker does.
+            if (this.isCustom) {
+                const first = newRoles.firstPreference;
+                newRoles = { firstPreference: first, secondPreference: first === "FILL" ? "UNSELECTED" : "FILL" };
+            }
             this.root.request("/lol-lobby/v2/lobby/members/localMember/position-preferences", "PUT", JSON.stringify(newRoles));
             this.showingRolePicker = false;
+        },
+
+        /**
+         * Starts a custom game's champion select. Only the lobby owner can do this.
+         */
+        startCustomGame() {
+            if (this.startingCustom) return;
+            this.startingCustom = true;
+            this.root.request("/lol-lobby/v1/lobby/custom/start-champ-select", "POST").then(result => {
+                this.startingCustom = false;
+                const content = result.content;
+                const failed = result.status >= 300 || (content && content.success === false);
+                if (!failed) return;
+                const reason = content && typeof content.message === "string" ? content.message
+                    : content && Array.isArray(content.failedPlayers) && content.failedPlayers.length ? "some players can't play yet"
+                    : "error " + result.status;
+                this.root.showNotification("Could not start the game: " + reason);
+            });
         },
 
         /**
