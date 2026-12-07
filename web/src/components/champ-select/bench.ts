@@ -3,6 +3,7 @@ import type { ChampSelectApi, ChampSelectState } from "./champ-select";
 import { champSelectOf } from "./champ-select-api";
 import { rootOf, type RootApi } from "../root/root-api";
 import { championSplashUrls } from "@/constants";
+import { benchChampionIds } from "./actions";
 
 export default defineComponent({
     props: {
@@ -19,6 +20,13 @@ export default defineComponent({
 
         champSelect(): ChampSelectApi {
             return champSelectOf(this);
+        },
+
+        /**
+         * @returns the champions on the reroll bench
+         */
+        benchChampions(): number[] {
+            return benchChampionIds(this.state);
         }
     },
 

@@ -16,6 +16,7 @@ export interface RootApi {
     observe(path: RegExp | string, handler: (result: Result) => void): void;
     unobserve(path: RegExp | string): void;
     request(path: string, method?: string, body?: string): Promise<Result>;
+    showNotification(content: string): void;
 }
 
 /**

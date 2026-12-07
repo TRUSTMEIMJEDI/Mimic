@@ -1,8 +1,10 @@
 import { defineComponent, type PropType } from "vue";
 import type { ChampSelectAction, ChampSelectApi, ChampSelectState } from "./champ-select";
 import { champSelectOf } from "./champ-select-api";
-import { rootOf, type RootApi } from "../root/root-api";
+import { rootOf, type Result, type RootApi } from "../root/root-api";
 import { championIconUrl } from "@/constants";
+import { matchesSearch } from "@/util/search";
+import { bannableChampionIds } from "./actions";
 
 export default defineComponent({
     props: {
@@ -20,7 +22,11 @@ export default defineComponent({
             // List of champions that the current user can ban. Includes already banned champions.
             bannableChampions: [] as number[],
 
-            searchTerm: ""
+            searchTerm: "",
+
+            // Champion we tapped that the client has not confirmed yet, shown as selected right away.
+            // Cleared by the next session update or when the client rejects the request.
+            pendingChampion: null as number | null
         };
     },
 
@@ -72,10 +78,15 @@ export default defineComponent({
 
             const allActions = (<ChampSelectAction[]>[]).concat(...this.state.actions);
             const bannedChamps = allActions.filter(x => x.type === "ban" && x.completed).map(x => x.championId);
-            const selectable = (isCurrentlyBanning ? this.bannableChampions : this.pickableChampions).filter(x => bannedChamps.indexOf(x) === -1);
+            // While we ban, the client's list can be just [-1] ("no ban"); then any champion can be banned.
+            const clientSelectable = isCurrentlyBanning
+                ? bannableChampionIds(this.bannableChampions, Object.keys(details).map(Number))
+                : this.pickableChampions;
+            const selectable = clientSelectable.filter(x => bannedChamps.indexOf(x) === -1);
 
+            // Ignores case and punctuation, so "kaisa" finds Kai'Sa.
             return selectable
-                .filter(x => details[x] && details[x].name.toLowerCase().includes(this.searchTerm.toLowerCase()))
+                .filter(x => details[x] && matchesSearch(this.searchTerm, details[x].name, details[x].id))
                 .sort((a, b) => details[a].name.localeCompare(details[b].name));
         },
 
@@ -112,13 +123,15 @@ export default defineComponent({
          */
         canCompleteAction(): boolean {
             const act = this.champSelect.getActions(this.state.localPlayer);
-            return !!(act && !act.completed && this.selectedChampion);
+            return !!(act && !act.completed && (this.pendingChampion || act.championId));
         },
 
         /**
          * @returns the id of the champion currently selected or hovered
          */
         selectedChampion(): number {
+            if (this.pendingChampion !== null) return this.pendingChampion;
+
             const act = this.champSelect.getActions(this.state.localPlayer);
             if (act) return act.championId;
 
@@ -138,37 +151,59 @@ export default defineComponent({
         }
     },
 
-    methods: {
-        /**
-         * Selects the specified champion for the current action.
-         */
-        selectChampion(championId: number) {
-            const act = this.champSelect.getActions(this.state.localPlayer);
-            if (!act) return this.hoverChampion(championId);
-            this.root.request("/lol-champ-select/v1/session/actions/" + act.id, "PATCH", JSON.stringify({ championId }));
+    watch: {
+        // Every session update replaces the state; the client has answered our tap by then.
+        state() {
+            this.pendingChampion = null;
         },
 
+        // Start each step (declare, ban, pick) with an empty search, so old text does not hide champions.
+        header() {
+            this.searchTerm = "";
+            this.pendingChampion = null;
+        }
+    },
+
+    methods: {
         /**
-         * Hovers the specified champion, by changing the champion of
-         * the first uncompleted pick action for the current player.
-         * Does nothing if there is no action to pick for.
+         * Selects the specified champion for the current action, or hovers it
+         * for our next pick if we have nothing to do right now.
          */
-        hoverChampion(championId: number) {
-            const firstUncompletedPick = this.firstUncompletedPickAction;
-            if (!firstUncompletedPick) return;
-            this.root.request("/lol-champ-select/v1/session/actions/" + firstUncompletedPick.id, "PATCH", JSON.stringify({ championId }));
+        selectChampion(championId: number) {
+            const act = this.champSelect.getActions(this.state.localPlayer) || this.firstUncompletedPickAction;
+            if (!act) return;
+
+            this.pendingChampion = championId;
+            this.root.request("/lol-champ-select/v1/session/actions/" + act.id, "PATCH", JSON.stringify({ championId })).then(result => {
+                if (this.reportFailure(result, "Could not select that champion") && this.pendingChampion === championId) {
+                    this.pendingChampion = null;
+                }
+            });
         },
 
         /**
          * Completes the current action and dismisses the picker.
          */
         completeAction() {
-            const act = this.champSelect.getActions(this.state.localPlayer)!;
+            const act = this.champSelect.getActions(this.state.localPlayer);
+            if (!act) return;
+
             this.root.request("/lol-champ-select/v1/session/actions/" + act.id, "PATCH", JSON.stringify({
-                championId: act.championId,
+                championId: this.pendingChampion || act.championId,
                 completed: true
-            }));
+            })).then(result => this.reportFailure(result, "Could not lock in"));
             this.$emit("close");
+        },
+
+        /**
+         * Shows the client's error message if it rejected a champion select request.
+         * @returns whether the request failed
+         */
+        reportFailure(result: Result, prefix: string): boolean {
+            if (result.status < 400) return false;
+            const reason = result.content && typeof result.content.message === "string" ? result.content.message : "error " + result.status;
+            this.root.showNotification(prefix + ": " + reason);
+            return true;
         },
 
         /**

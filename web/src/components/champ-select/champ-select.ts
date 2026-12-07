@@ -14,6 +14,7 @@ import SkinPicker from "./skin-picker.vue";
 import MagicBackground from "../../static/magic-background.jpg";
 import { setWakeLock } from "@/util/wake-lock";
 import { summonerName } from "@/util/summoner";
+import { findOwnAction } from "./actions";
 
 export interface ChampSelectMember {
     assignedPosition: Role | ""; // blind pick has no role
@@ -366,8 +367,12 @@ export default defineComponent({
          * @returns the action in the current turn for the specified member, or null if the member can't do anything
          */
         getActions(member: ChampSelectMember, future = false): ChampSelectAction | null {
+            // Bans and picks only happen in BAN_PICK. During PLANNING the client already flags the
+            // first ban turn as in progress, which would make the picker ban instead of declare.
+            if (!this.state || this.state.timer.phase !== "BAN_PICK") return null;
+
             const turn = future ? this.nextTurn : this.currentTurn;
-            return turn ? turn.filter(x => x.actorCellId === member.cellId)[0] || null : null;
+            return findOwnAction(this.state.actions, turn, member.cellId, future);
         },
 
         /**
