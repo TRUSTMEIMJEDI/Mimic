@@ -1,5 +1,6 @@
 import { defineComponent } from "vue";
 import { rootOf, type Result, type RootApi } from "../root/root-api";
+import { setWakeLock } from "@/util/wake-lock";
 
 // Note: this is not a complete definition of the queue state.
 // It only contains properties we access in this component.
@@ -47,11 +48,15 @@ export default defineComponent({
             if (result.status !== 200 || !result.content.isCurrentlyInQueue) {
                 this.state = null;
                 document.body.classList.remove("in-queue");
+                setWakeLock("queue", false);
                 return;
             }
 
             this.state = result.content;
             document.body.classList.add("in-queue");
+
+            // Keep the screen on so the phone doesn't lock (and drop the connection) before the queue pops.
+            setWakeLock("queue", true);
         },
 
         /**

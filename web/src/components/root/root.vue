@@ -5,7 +5,7 @@
             <socket-state
                     :socket="socket"
                     @connect="connect"
-                    @reset="socket = null"
+                    @reset="disconnect"
             ></socket-state>
         </div>
 
@@ -15,6 +15,13 @@
             <invites></invites>
             <queue></queue>
             <lobby></lobby>
+        </div>
+
+        <!-- Shown on top of the current screen while we restore a dropped connection. -->
+        <div v-if="connected && reconnecting" class="reconnecting" role="alertdialog" aria-live="assertive">
+            <h2>Reconnecting</h2>
+            <p>The connection to your computer was lost. Trying to restore it<span class="dots"></span></p>
+            <lcu-button class="button" type="deny" @click="disconnect">Cancel</lcu-button>
         </div>
 
         <transition enter-active-class="slideInUp" leave-active-class="slideOutDown">
@@ -47,8 +54,51 @@
         flex-direction column
         height 100%
 
+    .reconnecting
+        z-index 20000 // above champ select and the ready check
+        position fixed
+        left 0
+        top 0
+        right 0
+        bottom 0
+        display flex
+        flex-direction column
+        justify-content center
+        align-items center
+        text-align center
+        background-color rgba(1, 10, 19, 0.85)
+
+        h2
+            font-family "LoL Display Bold", serif
+            font-size 90px
+            color #f0e6d3
+            margin 0 0 30px 0
+
+        p
+            font-family "LoL Body", sans-serif
+            font-size 45px
+            color #dcd2bf
+            margin 0 60px 60px 60px
+
+        .dots:after
+            content ""
+            animation reconnecting-dots 1.5s steps(4, end) infinite
+
+        .button
+            width 70%
+
+    @keyframes reconnecting-dots
+        0%
+            content ""
+        25%
+            content "."
+        50%
+            content ".."
+        75%
+            content "..."
+
     .notification
-        z-index 1000
+        z-index 30000 // stays visible above the reconnect overlay
         position absolute
         background-color black
         padding 10px

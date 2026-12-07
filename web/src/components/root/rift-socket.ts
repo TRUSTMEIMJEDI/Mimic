@@ -1,6 +1,9 @@
 import { markRaw, reactive } from "vue";
 import { getDeviceDescription, getDeviceID } from "@/util/device";
 
+// Can be overridden (e.g. to a local Rift for development) with the VITE_RIFT_URL environment variable.
+const RIFT_URL: string = import.meta.env.VITE_RIFT_URL || "wss://rift.mimic.lol";
+
 /**
  * WebSocket-esque class that handles messaging with Conduit through rift.
  */
@@ -11,6 +14,8 @@ export default class RiftSocket {
     public onopen: () => void = () => {};
     public onmessage: ((msg: MessageEvent) => void) | null = null;
     public onclose: (() => void) | null = null;
+    // Called when the connection attempt fails without the socket closing (no desktop or desktop denied).
+    public onfailed: ((state: RiftSocketState) => void) | null = null;
     public readyState: number = WebSocket.CONNECTING;
 
     // State for UI. This is kept in a separate reactive object (instead of making the whole socket
@@ -29,16 +34,30 @@ export default class RiftSocket {
         // Never wrap the socket itself in a reactive proxy. It holds native objects (WebSocket, CryptoKey).
         markRaw(this);
 
-        this.socket = new WebSocket("wss://rift.mimic.lol/mobile?code=" + code);
+        this.socket = new WebSocket(RIFT_URL + "/mobile?code=" + encodeURIComponent(code));
         this.socket.onopen = this.handleOpen;
         this.socket.onmessage = this.handleMessage;
         this.socket.onclose = this.handleClose;
     }
 
     /**
+     * Closes the connection. Does not invoke onclose.
+     */
+    public close() {
+        this.onclose = null;
+        this.onfailed = null;
+        this.onmessage = null;
+        this.readyState = WebSocket.CLOSED;
+        this.socket.close();
+    }
+
+    /**
      * Encrypts the specified contents and sends them to the other side.
      */
     public async send(contents: string) {
+        // Not (or no longer) connected. Callers that care check readyState first.
+        if (!this.key || this.readyState !== WebSocket.OPEN) return;
+
         // Generate random IV.
         const iv = new Uint8Array(16);
         window.crypto.getRandomValues(iv);
@@ -75,6 +94,7 @@ export default class RiftSocket {
                 // If we don't have a public key, show an error.
                 if (!pubkey) {
                     this.status.state = RiftSocketState.FAILED_NO_DESKTOP;
+                    if (this.onfailed !== null) this.onfailed(this.status.state);
                     return;
                 }
 
@@ -172,6 +192,7 @@ export default class RiftSocket {
                 this.key = null;
 
                 // Notify the wrapper.
+                if (this.onfailed !== null) this.onfailed(this.status.state);
                 return;
             }
 

@@ -64,6 +64,7 @@
     import { defineComponent, type PropType } from "vue";
     import type RiftSocket from "./rift-socket";
     import { RiftSocketState } from "./rift-socket";
+    import { AUTO_CONNECT_KEY } from "./root-api";
     import CodeEntry from "./code-entry.vue";
 
     let didFirstMount = false;
@@ -91,7 +92,13 @@
                 didFirstMount = true;
 
                 const match = /\?code=(\d+)$/.exec(location.search);
-                if (!match) return;
+                if (!match) {
+                    // No code in the URL. If we were connected to a computer last time (and didn't disconnect
+                    // on purpose), connect to it again right away, e.g. when the phone reloaded the page.
+                    const lastCode = window.localStorage ? localStorage.getItem(AUTO_CONNECT_KEY) : null;
+                    if (lastCode && lastCode === this.code) this.connect();
+                    return;
+                }
 
                 // Clear the code from the URL in case the user ends up adding it to the homescreen.
                 // The code gets saved anyway and this saves us the inconvenience of the user linking it to

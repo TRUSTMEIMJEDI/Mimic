@@ -5,7 +5,7 @@
             <div class="header">Invites</div>
 
             <div class="invite-summoner">
-                <input ref="inviteField" v-model="inviteName" type="text" autocomplete="off" spellcheck="false" placeholder="Summoner Name" maxlength="24" autocorrect="off" autocapitalize="off">
+                <input ref="inviteField" v-model="inviteName" type="text" autocomplete="off" spellcheck="false" placeholder="Riot ID (Name#TAG)" maxlength="32" @keyup.enter="inviteManually" autocorrect="off" autocapitalize="off">
                 <div class="circular-button" @click="inviteManually"><i class="ion-plus"></i></div>
             </div>
 
@@ -22,7 +22,7 @@
                 <div class="invite" v-for="suggestion in suggestions" @click="invite(suggestion.summonerId)">
                     <highlightable>
                         <i class="ion-plus"></i>
-                        <span>{{ suggestion.summonerName }}</span>
+                        <span>{{ suggestionName(suggestion) }}</span>
                     </highlightable>
                 </div>
             </div>

@@ -24,3 +24,6 @@ export interface RootApi {
 export function rootOf(vm: { $root: unknown }): RootApi {
     return vm.$root as unknown as RootApi;
 }
+
+// localStorage key of the code we last connected to successfully. Used to connect automatically on launch.
+export const AUTO_CONNECT_KEY = "autoConnectCode";

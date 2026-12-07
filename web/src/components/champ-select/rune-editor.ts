@@ -1,5 +1,6 @@
 import { defineComponent } from "vue";
-import { champSelectOf, type ChampSelectApi, type RunePage } from "./champ-select";
+import type { ChampSelectApi, RunePage } from "./champ-select";
+import { champSelectOf } from "./champ-select-api";
 import { rootOf, type RootApi } from "../root/root-api";
 
 interface Rune {
@@ -17,13 +18,38 @@ interface RuneTree {
     slots: RuneSlot[];
 }
 
+// The stat shard rows (offense, flex, defense) since the 2024 rework. They are not in ddragon's runesReforged.json.
+const STAT_ROWS: number[][] = [
+    [5008, 5005, 5007],
+    [5008, 5010, 5001],
+    [5011, 5013, 5001]
+];
+
 const STAT_DESCRIPTIONS: { [key: number]: string } = {
-    5008: "AP/AD",
-    5005: "ATKSPD",
-    5007: "CDR",
+    5008: "ADAPTIVE",
+    5005: "ATK SPD",
+    5007: "HASTE",
+    5010: "MOVE SPD",
+    5001: "SCALING HP",
+    5011: "HEALTH",
+    5013: "TENACITY",
+
+    // Pre-2024 shards, still present on pages that were not edited since.
     5002: "ARMOR",
-    5003: "MR",
-    5001: "HP"
+    5003: "MR"
+};
+
+const CDRAGON_GAME_DATA = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/";
+
+// Fallback icon paths, used if the League client doesn't tell us (see loadStatIcons).
+const STAT_ICON_FALLBACKS: { [key: number]: string } = {
+    5008: "v1/perk-images/statmods/statmodsadaptiveforceicon.png",
+    5005: "v1/perk-images/statmods/statmodsattackspeedicon.png",
+    5007: "v1/perk-images/statmods/statmodscdrscalingicon.png",
+    5010: "v1/perk-images/statmods/statmodsmovementspeedicon.png",
+    5001: "v1/perk-images/statmods/statmodshealthscalingicon.png",
+    5011: "v1/perk-images/statmods/statmodshealthplusicon.png",
+    5013: "v1/perk-images/statmods/statmodstenacityicon.png"
 };
 
 export default defineComponent({
@@ -36,11 +62,16 @@ export default defineComponent({
     data() {
         return {
             runes: [] as RuneTree[],
-            secondaryIndex: 0
+            secondaryIndex: 0,
+            statRows: STAT_ROWS,
+
+            // Stat shard id -> icon url, loaded from the League client.
+            statIcons: {} as { [key: number]: string }
         };
     },
 
     async created() {
+        this.loadStatIcons();
         this.runes = await this.champSelect.loadStatic("runesReforged.json");
     },
 
@@ -185,6 +216,7 @@ export default defineComponent({
         removePage() {
             const page = this.currentPage;
             if (!page) return;
+            if (!confirm("Delete the rune page \"" + page.name + "\"? This cannot be undone.")) return;
 
             this.root.request("/lol-perks/v1/pages/" + page.id, "DELETE");
             this.champSelect.runePages = this.champSelect.runePages.filter(x => x.id !== page.id);
@@ -195,6 +227,31 @@ export default defineComponent({
          */
         getRuneIconStyle(runeOrStyle: { icon: string }) {
             return `background-image: url(https://ddragon.leagueoflegends.com/cdn/img/${runeOrStyle.icon})`;
+        },
+
+        /**
+         * Loads the icon paths of the stat shards from the League client, so that they stay correct when
+         * Riot changes them. Icons are served from CommunityDragon, which mirrors the client's game data.
+         */
+        async loadStatIcons() {
+            const result = await this.root.request("/lol-game-data/assets/v1/perks.json");
+            if (result.status !== 200 || !Array.isArray(result.content)) return;
+
+            const icons: { [key: number]: string } = {};
+            for (const perk of result.content as { id: number, iconPath?: string }[]) {
+                if (!perk.iconPath) continue;
+                icons[perk.id] = CDRAGON_GAME_DATA + perk.iconPath.replace(/^\/lol-game-data\/assets\//, "").toLowerCase();
+            }
+
+            this.statIcons = icons;
+        },
+
+        /**
+         * @returns the style that shows the icon of the specified stat shard
+         */
+        getStatIconStyle(id: number): string {
+            const url = this.statIcons[id] || (STAT_ICON_FALLBACKS[id] ? CDRAGON_GAME_DATA + STAT_ICON_FALLBACKS[id] : "");
+            return url ? `background-image: url(${url})` : "";
         },
 
         /**

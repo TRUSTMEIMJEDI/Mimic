@@ -12,6 +12,8 @@ import Bench from "./bench.vue";
 import SkinPicker from "./skin-picker.vue";
 
 import MagicBackground from "../../static/magic-background.jpg";
+import { setWakeLock } from "@/util/wake-lock";
+import { summonerName } from "@/util/summoner";
 
 export interface ChampSelectMember {
     assignedPosition: Role | ""; // blind pick has no role
@@ -20,7 +22,9 @@ export interface ChampSelectMember {
     championId: number;
     championPickIntent: number;
     selectedSkinId: number;
-    displayName: string;
+    displayName: string; // set by us from the Riot ID, see handleChampSelectChange
+    gameName?: string; // Riot ID, included by recent clients
+    tagLine?: string;
     summonerId: number;
     spell1Id: number;
     spell2Id: number;
@@ -132,12 +136,6 @@ export interface ChampSelectApi {
     loadStatic(filename: string): Promise<any>;
 }
 
-/**
- * @returns the champ select component that the specified child component is rendered in
- */
-export function champSelectOf(vm: { $parent: unknown }): ChampSelectApi {
-    return vm.$parent as unknown as ChampSelectApi;
-}
 
 export default defineComponent({
     components: {
@@ -161,6 +159,7 @@ export default defineComponent({
             currentRunePage: null as RunePage | null,
 
             skins: [] as SkinItem[],
+            skinsUrl: "", // the skin inventory path we are observing
             pickingSkin: false,
 
             // These two are used to map summoner/champion id -> data.
@@ -303,29 +302,36 @@ export default defineComponent({
         async handleChampSelectChange(result: Result) {
             if (result.status !== 200) {
                 this.state = null;
+                setWakeLock("champ-select", false);
                 return;
             }
+
+            // Keep the screen on during champ select, so the phone doesn't lock (and disconnect) mid-pick.
+            setWakeLock("champ-select", true);
 
             const newState: ChampSelectState = result.content;
             newState.localPlayer = newState.myTeam.filter(x => x.cellId === newState.localPlayerCellId)[0];
 
-            // If we haven't loaded skins before, do so now.
-            if (!this.skins.length) {
-                const url = `/lol-champions/v1/inventories/${newState.localPlayer.summonerId}/skins-minimal`;
-                this.skins = await this.root.request(url).then(x => x.content);
+            // If we aren't observing our skins yet, do so now. Observing a path also loads its current value.
+            const skinsUrl = `/lol-champions/v1/inventories/${newState.localPlayer.summonerId}/skins-minimal`;
+            if (this.skinsUrl !== skinsUrl) {
+                if (this.skinsUrl) this.root.unobserve(this.skinsUrl);
+                this.skinsUrl = skinsUrl;
 
-                this.root.observe(url, data => {
-                    this.skins = data.status === 200 ? data.content : [];
+                this.root.observe(skinsUrl, data => {
+                    this.skins = data.status === 200 && Array.isArray(data.content) ? data.content : [];
                 });
             }
 
-            // For everyone on our team, request their summoner name.
+            // For everyone on our team, find their name. Recent clients include the Riot ID in the session.
             await Promise.all(newState.myTeam.map(async mem => {
                 if (mem.playerType === "BOT") {
                     mem.displayName = (this.championDetails[mem.championId] || { name: "Unknown" }).name + " Bot";
+                } else if (mem.gameName) {
+                    mem.displayName = summonerName(mem);
                 } else {
                     const summ = (await this.root.request("/lol-summoner/v1/summoners/" + mem.summonerId)).content;
-                    mem.displayName = summ.displayName;
+                    mem.displayName = summonerName(summ, "Summoner");
                 }
                 mem.isFriendly = true;
             }));

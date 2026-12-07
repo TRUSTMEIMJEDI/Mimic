@@ -1,5 +1,6 @@
 import { defineComponent } from "vue";
 import { loadDdragon } from "@/constants";
+import { clearWakeLocks } from "@/util/wake-lock";
 
 import SocketState from "./socket-state.vue";
 import Lobby from "../lobby/lobby.vue";
@@ -8,8 +9,8 @@ import ReadyCheck from "../ready-check/ready-check.vue";
 import ChampSelect from "../champ-select/champ-select.vue";
 import Invites from "../invites/invites.vue";
 import Version from "../../util/version";
-import RiftSocket, { MobileOpcode } from "./rift-socket";
-import type { Result } from "./root-api";
+import RiftSocket, { MobileOpcode, RiftSocketState } from "./rift-socket";
+import { AUTO_CONNECT_KEY, type Result } from "./root-api";
 
 export type { Result, RootApi } from "./root-api";
 
@@ -20,6 +21,36 @@ type WebsocketMessage =
     [MobileOpcode.UPDATE, string, number, any]
     | [MobileOpcode.RESPONSE, number, number, any]
     | [MobileOpcode.VERSION_RESPONSE, string, string];
+
+// A request that gets no answer within this time resolves with status 0.
+const REQUEST_TIMEOUT_MS = 15000;
+
+// Reconnect attempts after an established connection drops. The first is immediate, later ones back off.
+const MAX_RECONNECT_ATTEMPTS = 8;
+const MAX_RECONNECT_DELAY_MS = 15000;
+
+// A single reconnect attempt that hasn't completed the handshake within this time is abandoned.
+const RECONNECT_ATTEMPT_TIMEOUT_MS = 10000;
+
+// The result passed to requests that never got an answer (timed out or the connection was lost).
+const NO_RESPONSE: Result = { status: 0, content: null };
+
+interface Observer {
+    matcher: RegExp;
+    handler: (res: Result) => void;
+
+    // For observers registered with a plain path: the path, so that it can be fetched again after a reconnect.
+    path?: string;
+}
+
+interface PendingRequest {
+    resolve: (res: Result) => void;
+    timeout: number;
+}
+
+// Timers are kept out of the reactive state.
+let reconnectTimer = -1;
+let attemptTimer = -1;
 
 export default defineComponent({
     components: {
@@ -41,9 +72,14 @@ export default defineComponent({
 
             connecting: false,
 
+            // Set while we are trying to restore a connection that dropped. The UI stays as it was meanwhile.
+            reconnecting: false,
+            reconnectAttempts: 0,
+            code: "",
+
             idCounter: 0,
-            observers: [] as { matcher: RegExp, handler: (res: Result) => void }[],
-            requests: {} as { [key: number]: (res: Result) => void }
+            observers: [] as Observer[],
+            requests: {} as { [key: number]: PendingRequest }
         };
     },
 
@@ -79,6 +115,16 @@ export default defineComponent({
         if (iOS) {
             document.body.classList.add("is-ios");
         }
+
+        // Phones suspend pages that are in the background, which drops the connection. Retry right away when
+        // the user comes back or the network returns, instead of waiting for the backoff.
+        document.addEventListener("visibilitychange", this.retryReconnectNow);
+        window.addEventListener("online", this.retryReconnectNow);
+    },
+
+    unmounted() {
+        document.removeEventListener("visibilitychange", this.retryReconnectNow);
+        window.removeEventListener("online", this.retryReconnectNow);
     },
 
     computed: {
@@ -97,15 +143,16 @@ export default defineComponent({
          * instance can observe the same path at a time.
          */
         observe(path: RegExp | string, handler: (result: Result) => void) {
-            if (typeof path === "string") {
-                // Make initial request to populate the handler.
-                this.request(path).then(handler);
+            const observer: Observer = typeof path === "string"
+                ? { matcher: new RegExp("^" + path + "$"), handler, path }
+                : { matcher: path, handler };
 
-                path = new RegExp("^" + path + "$");
+            this.observers.push(observer);
+
+            // While (re)connecting, the subscription is sent once the connection is restored.
+            if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+                this.subscribe(observer);
             }
-
-            this.observers.push({ matcher: path, handler });
-            this.socket!.send(JSON.stringify([MobileOpcode.SUBSCRIBE, path.source])); // ask to observe the specified path.
         },
 
         /**
@@ -130,17 +177,53 @@ export default defineComponent({
         },
 
         /**
+         * Asks Conduit to send updates for the specified observer, and fetches the current
+         * value of its path if it observes a plain path.
+         */
+        subscribe(observer: Observer) {
+            if (observer.path) this.request(observer.path).then(observer.handler);
+            this.socket!.send(JSON.stringify([MobileOpcode.SUBSCRIBE, observer.matcher.source]));
+        },
+
+        /**
          * Makes a request to the specified LCU endpoint with the specified
          * method and optional body. Returns a promise that resolves when the call
          * completes. Note that this promise will never be rejected, even for non-200
-         * responses.
+         * responses. If there is no connection, or no response arrives in time, it
+         * resolves with status 0 and null content.
          */
         request(path: string, method: string = "GET", body?: string): Promise<Result> {
+            const socket = this.socket;
+            if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.resolve(NO_RESPONSE);
+
             return new Promise(resolve => {
                 const id = this.idCounter++;
-                this.socket!.send(JSON.stringify([MobileOpcode.REQUEST, id, path, method, body]));
-                this.requests[id] = resolve;
+
+                const timeout = window.setTimeout(() => {
+                    if (!this.requests[id]) return;
+                    delete this.requests[id];
+
+                    this.showNotification("Your computer did not respond in time. Try again?");
+                    resolve(NO_RESPONSE);
+                }, REQUEST_TIMEOUT_MS);
+
+                this.requests[id] = { resolve, timeout };
+                socket.send(JSON.stringify([MobileOpcode.REQUEST, id, path, method, body]));
             });
+        },
+
+        /**
+         * Resolves all requests that are still waiting for an answer with status 0. Used when the
+         * connection is lost, since those answers will never arrive.
+         */
+        failPendingRequests() {
+            const pending = this.requests;
+            this.requests = {};
+
+            for (const id of Object.keys(pending)) {
+                clearTimeout(pending[+id].timeout);
+                pending[+id].resolve(NO_RESPONSE);
+            }
         },
 
         /**
@@ -156,9 +239,13 @@ export default defineComponent({
                     .forEach(x => x.handler({ status: +data[2], content: data[3] }));
             }
 
-            if (data[0] === MobileOpcode.RESPONSE && this.requests[data[1] as number]) {
-                this.requests[data[1] as number]({ status: data[2] as number, content: data[3] });
-                delete this.requests[data[1] as number];
+            if (data[0] === MobileOpcode.RESPONSE) {
+                const pending = this.requests[data[1] as number];
+                if (pending) {
+                    delete this.requests[data[1] as number];
+                    clearTimeout(pending.timeout);
+                    pending.resolve({ status: data[2] as number, content: data[3] });
+                }
             }
 
             if (data[0] === MobileOpcode.VERSION_RESPONSE) {
@@ -168,43 +255,196 @@ export default defineComponent({
         },
 
         /**
-         * Automatically (re)connects to the websocket.
+         * Connects to the computer with the specified code. Called when the user presses connect.
          */
         connect(code: string) {
+            this.stopReconnecting();
+            this.code = code;
             this.connecting = true;
+            this.openSocket(code);
+        },
 
+        /**
+         * Opens a new socket to the specified code and hooks up its events.
+         */
+        openSocket(code: string) {
+            if (this.socket) this.socket.close();
+
+            let socket: RiftSocket;
             try {
-                const socket = new RiftSocket(code);
-                this.socket = socket;
-
-                socket.onopen = () => {
-                    this.connected = true;
-                    this.connecting = false;
-                    socket.send("[" + MobileOpcode.VERSION + "]");
-                };
-
-                socket.onmessage = this.handleWebsocketMessage;
-
-                socket.onclose = () => {
-                    if (this.connecting) {
-                        this.showNotification("The connection closed unexpectedly. Check your connection?");
-                        this.socket = null;
-                        return;
-                    }
-
-                    this.connected = false;
-                    this.socket = null;
-                    this.showNotification("Connection to host closed.");
-                };
+                socket = new RiftSocket(code);
             } catch (e) {
                 this.showNotification("Unexpected error.");
+                this.connecting = false;
+                return;
             }
+
+            this.socket = socket;
+
+            socket.onopen = () => {
+                if (this.socket !== socket) return;
+
+                clearTimeout(attemptTimer);
+                if (window.localStorage) localStorage.setItem(AUTO_CONNECT_KEY, code);
+
+                if (this.reconnecting) {
+                    this.reconnecting = false;
+                    this.reconnectAttempts = 0;
+
+                    // Restore all subscriptions, and refetch the current values since we may have missed updates.
+                    const subscribed = new Set<string>();
+                    for (const observer of this.observers) {
+                        if (observer.path) this.request(observer.path).then(observer.handler);
+                        if (subscribed.has(observer.matcher.source)) continue;
+
+                        subscribed.add(observer.matcher.source);
+                        socket.send(JSON.stringify([MobileOpcode.SUBSCRIBE, observer.matcher.source]));
+                    }
+                } else {
+                    // Components mount (and subscribe) once we're connected and know the Conduit version.
+                    this.connected = true;
+                    this.connecting = false;
+                }
+
+                socket.send("[" + MobileOpcode.VERSION + "]");
+            };
+
+            socket.onmessage = this.handleWebsocketMessage;
+
+            socket.onfailed = state => {
+                if (this.socket !== socket || !this.reconnecting) return;
+
+                // The computer explicitly denied us. Retrying won't help.
+                if (state === RiftSocketState.FAILED_DESKTOP_DENY) {
+                    this.giveUpReconnecting("Your computer denied the connection.");
+                    return;
+                }
+
+                // The computer is not reachable (yet). Try again later.
+                socket.close();
+                this.scheduleReconnect();
+            };
+
+            socket.onclose = () => {
+                if (this.socket !== socket) return;
+                this.failPendingRequests();
+
+                // A connection that was working dropped (or a reconnect attempt failed). Try to restore it.
+                if (this.connected) {
+                    this.scheduleReconnect();
+                    return;
+                }
+
+                if (this.connecting) {
+                    this.showNotification("The connection closed unexpectedly. Check your connection?");
+                    this.connecting = false;
+                    this.socket = null;
+                    return;
+                }
+
+                this.socket = null;
+                this.showNotification("Connection to host closed.");
+            };
+        },
+
+        /**
+         * Queues the next reconnect attempt, or gives up if we tried too often.
+         */
+        scheduleReconnect() {
+            clearTimeout(reconnectTimer);
+            clearTimeout(attemptTimer);
+
+            if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+                this.giveUpReconnecting("Lost the connection to your computer. Is League still running?");
+                return;
+            }
+
+            this.reconnecting = true;
+            const delay = this.reconnectAttempts === 0 ? 0 : Math.min(MAX_RECONNECT_DELAY_MS, 1000 * 2 ** (this.reconnectAttempts - 1));
+
+            reconnectTimer = window.setTimeout(this.attemptReconnect, delay);
+        },
+
+        /**
+         * Performs a single reconnect attempt.
+         */
+        attemptReconnect() {
+            if (!this.reconnecting) return;
+
+            // Attempts made while the page is hidden are likely to fail (and are frozen on iOS).
+            // We retry as soon as the page becomes visible again.
+            if (document.visibilityState === "hidden") return;
+
+            this.reconnectAttempts++;
+            this.openSocket(this.code);
+
+            // Abandon attempts that hang somewhere in the handshake.
+            const socket = this.socket;
+            attemptTimer = window.setTimeout(() => {
+                if (this.socket !== socket || !this.reconnecting || !socket) return;
+
+                socket.close();
+                this.scheduleReconnect();
+            }, RECONNECT_ATTEMPT_TIMEOUT_MS);
+        },
+
+        /**
+         * Called when the page becomes visible or the network comes back. Retries a pending reconnect immediately.
+         */
+        retryReconnectNow() {
+            if (!this.reconnecting || document.visibilityState === "hidden") return;
+
+            // Coming back to the page is a fresh start, so don't count the attempts made before.
+            this.reconnectAttempts = 0;
+            clearTimeout(reconnectTimer);
+            clearTimeout(attemptTimer);
+            this.attemptReconnect();
+        },
+
+        /**
+         * Stops reconnecting and returns to the connection screen.
+         */
+        giveUpReconnecting(message?: string) {
+            this.disconnect();
+            if (message) this.showNotification(message);
+        },
+
+        /**
+         * Closes the connection (if any) and returns to the connection screen. Called when the user
+         * cancels, and when reconnecting failed.
+         */
+        disconnect() {
+            this.stopReconnecting();
+            this.failPendingRequests();
+
+            if (this.socket) this.socket.close();
+            this.socket = null;
+            this.connected = false;
+            this.connecting = false;
+            this.peerVersion = null;
+
+            // The components that registered these unmount now. Don't keep their handlers around.
+            this.observers = [];
+            clearWakeLocks();
+
+            // Don't automatically connect to this computer again on the next launch.
+            if (window.localStorage) localStorage.removeItem(AUTO_CONNECT_KEY);
+        },
+
+        stopReconnecting() {
+            clearTimeout(reconnectTimer);
+            clearTimeout(attemptTimer);
+            this.reconnecting = false;
+            this.reconnectAttempts = 0;
         },
 
         /**
          * Shows a notification that hides after a few moments.
          */
         showNotification(content: string) {
+            // Don't stack the same message (e.g. several requests timing out at once).
+            if (this.notifications.includes(content)) return;
+
             this.notifications.push(content);
             setTimeout(() => {
                 this.notifications.splice(this.notifications.indexOf(content), 1);

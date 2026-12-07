@@ -1,10 +1,10 @@
 import { defineComponent, type PropType } from "vue";
 import { rootOf, type RootApi } from "../root/root-api";
 import type { InvitationMetadata, LobbyState } from "./lobby";
+import { riotId, type SummonerNameFields } from "@/util/summoner";
 
-interface InvitationSuggestion {
+interface InvitationSuggestion extends SummonerNameFields {
     summonerId: number;
-    summonerName: string;
 }
 
 /**
@@ -61,16 +61,50 @@ export default defineComponent({
         /**
          * Searches for the summoner the user entered, inviting them if they exist.
          */
-        inviteManually() {
-            this.root.request("/lol-summoner/v1/summoners?name=" + encodeURIComponent(this.inviteName)).then(result => {
-                if (result.status !== 200) {
-                    alert("Summoner " + this.inviteName + " was not found. Did you spell the name properly?");
-                    return;
-                }
+        async inviteManually() {
+            const name = this.inviteName.trim();
+            if (!name) return;
 
-                this.invite(result.content.summonerId);
-                this.inviteName = ""; // clear field
-            });
+            const summonerId = await this.lookupSummonerId(name);
+            if (!summonerId) {
+                alert("Could not find " + name + ". Enter their full Riot ID, including the tag (e.g. Name#EUW).");
+                return;
+            }
+
+            this.invite(summonerId);
+            this.inviteName = ""; // clear field
+        },
+
+        /**
+         * Finds the summoner id for a Riot ID ("Name#TAG") or a legacy summoner name. Returns 0 if not found.
+         */
+        async lookupSummonerId(name: string): Promise<number> {
+            const hash = name.lastIndexOf("#");
+            if (hash > 0) {
+                const gameName = encodeURIComponent(name.slice(0, hash).trim());
+                const tagLine = encodeURIComponent(name.slice(hash + 1).trim());
+
+                const alias = await this.root.request(`/lol-summoner/v1/alias/lookup?gameName=${gameName}&tagLine=${tagLine}`);
+                if (alias.status === 200 && alias.content) {
+                    if (alias.content.summonerId) return alias.content.summonerId;
+
+                    if (alias.content.puuid) {
+                        const summoner = await this.root.request("/lol-summoner/v2/summoners/puuid/" + encodeURIComponent(alias.content.puuid));
+                        if (summoner.status === 200 && summoner.content && summoner.content.summonerId) return summoner.content.summonerId;
+                    }
+                }
+            }
+
+            // Legacy summoner names (and clients that resolve a full Riot ID by name).
+            const result = await this.root.request("/lol-summoner/v1/summoners?name=" + encodeURIComponent(name));
+            return result.status === 200 && result.content && result.content.summonerId ? result.content.summonerId : 0;
+        },
+
+        /**
+         * @returns the name to show for the specified suggested player
+         */
+        suggestionName(suggestion: InvitationSuggestion): string {
+            return riotId(suggestion);
         },
 
         /**

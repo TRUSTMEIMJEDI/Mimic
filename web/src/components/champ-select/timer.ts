@@ -1,5 +1,6 @@
 import { defineComponent, type PropType } from "vue";
-import { champSelectOf, type ChampSelectAction, type ChampSelectApi, type ChampSelectState, type ChampSelectTimer } from "./champ-select";
+import type { ChampSelectAction, ChampSelectApi, ChampSelectState, ChampSelectTimer } from "./champ-select";
+import { champSelectOf } from "./champ-select-api";
 import { rootOf, type RootApi } from "../root/root-api";
 import { championIconUrl } from "@/constants";
 
@@ -32,13 +33,16 @@ export default defineComponent({
                 if (this.intervalId !== -1) clearInterval(this.intervalId);
                 this.intervalId = -1;
 
-                // Start timing again if needed.
+                // Start timing again if needed. Count down to a fixed deadline instead of subtracting per tick:
+                // browsers throttle (or pause) intervals in the background, which made the old countdown drift.
                 if (!timer.isInfinite) {
-                    this.currentTime = timer.adjustedTimeLeftInPhase;
-                    this.intervalId = window.setInterval(() => {
-                        this.currentTime -= 200;
-                        if (this.currentTime < 0) this.currentTime = 0;
-                    }, 200);
+                    const deadline = Date.now() + timer.adjustedTimeLeftInPhase;
+                    const update = () => {
+                        this.currentTime = Math.max(0, deadline - Date.now());
+                    };
+
+                    update();
+                    this.intervalId = window.setInterval(update, 250);
                 }
             }
         }

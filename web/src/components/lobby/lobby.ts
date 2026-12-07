@@ -7,6 +7,7 @@ import RolePicker from "./role-picker.vue";
 import InviteOverlay from "./invite-overlay.vue";
 import CreateLobby from "./create-lobby.vue";
 import type { QueueState } from "../queue/queue";
+import { normalizeSummoner, type Summoner } from "@/util/summoner";
 
 /**
  * Represents a member of the lobby. The summoner
@@ -14,7 +15,7 @@ import type { QueueState } from "../queue/queue";
  * of the original payload.
  */
 export interface LobbyMember {
-    summoner: { displayName: string, profileIconId: number };
+    summoner: Summoner; // loaded manually
     allowedInviteOthers: boolean;
     summonerId: number;
     isLeader: boolean;
@@ -30,7 +31,7 @@ export interface InvitationMetadata {
     id: string;
     state: "Pending" | "Declined" | "Accepted" | "Kicked";
     toSummonerId: number;
-    toSummoner: { displayName: string }; // Loaded manually.
+    toSummoner: Summoner; // Loaded manually.
 }
 
 /**
@@ -161,11 +162,11 @@ export default defineComponent({
             const state: LobbyState = result.content;
             for (const member of state.members) {
                 member.isLocalMember = false;
-                member.summoner = (await this.root.request("/lol-summoner/v1/summoners/" + member.summonerId)).content;
+                member.summoner = normalizeSummoner((await this.root.request("/lol-summoner/v1/summoners/" + member.summonerId)).content);
             }
 
             for (const invite of state.invitations) {
-                invite.toSummoner = (await this.root.request("/lol-summoner/v1/summoners/" + invite.toSummonerId)).content;
+                invite.toSummoner = normalizeSummoner((await this.root.request("/lol-summoner/v1/summoners/" + invite.toSummonerId)).content);
             }
 
             // Update localMember to also contain the summoner.
@@ -174,10 +175,10 @@ export default defineComponent({
 
             // Load queue/map info.
             const queueInfo = await this.root.request("/lol-game-queues/v1/queues/" + state.gameConfig.queueId);
-            this.queueName = queueInfo.content.description;
+            this.queueName = queueInfo.status === 200 ? queueInfo.content.description : "";
 
             const mapInfo = await this.root.request("/lol-maps/v1/map/" + state.gameConfig.mapId);
-            this.mapName = mapInfo.content.name;
+            this.mapName = mapInfo.status === 200 ? mapInfo.content.name : "";
 
             // Propagate changes.
             this.state = state;

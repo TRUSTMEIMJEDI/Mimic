@@ -1,11 +1,12 @@
 import { defineComponent } from "vue";
 import { rootOf, type RootApi } from "../root/root-api";
+import { normalizeSummoner, type Summoner } from "@/util/summoner";
 
 interface Invite {
     invitationId: string;
     canAcceptInvitation: boolean;
     fromSummonerId: number;
-    fromSummoner: { displayName: string, profileIconId: number }; // added by us
+    fromSummoner: Summoner; // added by us
     queueName: string; // added by us
     mapName: string; // added by us
     gameConfig: { mapId: number, queueId: number };
@@ -31,13 +32,13 @@ export default defineComponent({
             // Load and queue summoner info.
             const newInvites: Invite[] = result.content;
             for (const invite of newInvites) {
-                invite.fromSummoner = (await this.root.request("/lol-summoner/v1/summoners/" + invite.fromSummonerId)).content;
+                invite.fromSummoner = normalizeSummoner((await this.root.request("/lol-summoner/v1/summoners/" + invite.fromSummonerId)).content);
 
                 const queueInfo = await this.root.request("/lol-game-queues/v1/queues/" + invite.gameConfig.queueId);
-                invite.queueName = queueInfo.content.description;
+                invite.queueName = queueInfo.status === 200 ? queueInfo.content.description : "";
 
                 const mapInfo = await this.root.request("/lol-maps/v1/map/" + invite.gameConfig.mapId);
-                invite.mapName = mapInfo.content.name;
+                invite.mapName = mapInfo.status === 200 ? mapInfo.content.name : "";
             }
 
             this.invites = newInvites;

@@ -10,12 +10,17 @@ export default class Version {
     constructor(version: string) {
         const [major, minor, patch] = version.split(".");
 
-        this.major = +major;
-        this.minor = +minor;
-        this.patch = +patch;
+        this.major = +major || 0;
+        this.minor = +minor || 0;
+        this.patch = +patch || 0;
     }
 
+    /**
+     * @returns whether this version is strictly newer than the specified version
+     */
     greaterThan(major: number, minor: number, patch: number): boolean {
-        return this.major > major || this.minor > minor || this.patch > patch;
+        if (this.major !== major) return this.major > major;
+        if (this.minor !== minor) return this.minor > minor;
+        return this.patch > patch;
     }
 }

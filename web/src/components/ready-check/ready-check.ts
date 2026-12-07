@@ -2,6 +2,7 @@ import { defineComponent, markRaw } from "vue";
 import { rootOf, type Result, type RootApi } from "../root/root-api";
 
 import AudioPath from "../../static/queue-pop.mp3";
+import { setWakeLock } from "@/util/wake-lock";
 
 interface ReadyCheckState {
     timer: number;
@@ -71,6 +72,7 @@ export default defineComponent({
         handleReadyCheckChange(result: Result) {
             if (result.status !== 200) {
                 this.state = null;
+                setWakeLock("ready-check", false);
                 return;
             }
 
@@ -86,6 +88,7 @@ export default defineComponent({
             }
 
             this.state = newState;
+            setWakeLock("ready-check", newState.state === "InProgress");
         },
 
         /**
