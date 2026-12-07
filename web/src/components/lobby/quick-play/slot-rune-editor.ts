@@ -73,6 +73,9 @@ export default defineComponent({
             // The runes being edited.
             page: parsePerks("") as SlotPerks,
 
+            // The last perks string we emitted, so the echo of our own edit doesn't reset the page.
+            lastEmitted: "",
+
             // Pages that can be loaded with the dropdown.
             loadablePages: [] as LoadablePage[],
 
@@ -90,6 +93,7 @@ export default defineComponent({
         },
 
         perks(perks: string) {
+            if (perks === this.lastEmitted) return;
             this.page = parsePerks(perks);
         }
     },
@@ -229,7 +233,8 @@ export default defineComponent({
          * Hands the edited runes to the parent, which writes them to the slot.
          */
         savePage() {
-            this.$emit("change", stringifyPerks(this.page));
+            this.lastEmitted = stringifyPerks(this.page);
+            this.$emit("change", this.lastEmitted);
         },
 
         /**

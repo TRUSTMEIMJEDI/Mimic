@@ -3,7 +3,7 @@ import { rootOf, type RootApi } from "../../root/root-api";
 import { type ChampionDetails, championIconUrl, type Role, roleImage } from "@/constants";
 import type { SkinItem } from "../../champ-select/champ-select";
 import {
-    normalizeSlots, parsePerks, recommendedPerks, setChampion, setPosition, setSpell, stringifyPerks, updateSlot,
+    normalizeSlots, parsePerks, PendingSlots, recommendedPerks, setChampion, setPosition, setSpell, stringifyPerks, updateSlot,
     type PlayerSlot, type RecommendedPage, type SlotPosition
 } from "./slots";
 import { loadChampionDetails, loadSpellDetails, loadStatic, runeIconUrl, type RuneTree, type SpellDetails, spellIconUrl } from "./static-data";
@@ -44,8 +44,9 @@ export default defineComponent({
             editingIndex: 0,
             picker: "" as Picker,
 
-            // What we last sent, shown until the client confirms it (so taps feel instant).
-            pending: null as PlayerSlot[] | null
+            // What we sent but the client has not confirmed yet, shown meanwhile (so taps feel instant
+            // and quick edits build on each other).
+            pending: new PendingSlots()
         };
     },
 
@@ -57,9 +58,8 @@ export default defineComponent({
     },
 
     watch: {
-        // The client sent the slots back, so they are the truth again.
-        slots() {
-            this.pending = null;
+        slots(slots: PlayerSlot[]) {
+            this.pending.received(normalizeSlots(slots));
         }
     },
 
@@ -69,7 +69,7 @@ export default defineComponent({
         },
 
         current(): PlayerSlot[] {
-            return this.pending || normalizeSlots(this.slots);
+            return this.pending.value || normalizeSlots(this.slots);
         },
 
         editing(): PlayerSlot {
@@ -96,9 +96,9 @@ export default defineComponent({
          * Writes all slots to the client.
          */
         async save(next: PlayerSlot[]) {
-            this.pending = next;
+            const seq = this.pending.sent(next);
             const result = await this.root.request("/lol-lobby/v1/lobby/members/localMember/player-slots", "PUT", JSON.stringify(next));
-            if (result.status >= 300) this.pending = null;
+            this.pending.done(seq, result.status < 300);
         },
 
         /**

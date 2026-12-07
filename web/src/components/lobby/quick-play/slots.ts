@@ -146,3 +146,67 @@ export function recommendedPerks(page: RecommendedPage): SlotPerks {
         perkSubStyle: page.secondaryPerkStyleId
     }));
 }
+
+/**
+ * @returns whether two slot lists hold the same picks. Perks are compared by content, since the
+ * client may spell the JSON differently than we sent it.
+ */
+export function sameSlots(a: PlayerSlot[], b: PlayerSlot[]): boolean {
+    if (a.length !== b.length) return false;
+
+    return a.every((x, i) => {
+        const y = b[i];
+        return x.positionPreference === y.positionPreference && x.championId === y.championId
+            && x.skinId === y.skinId && x.spell1 === y.spell1 && x.spell2 === y.spell2
+            && (x.perks === y.perks || stringifyPerks(parsePerks(x.perks)) === stringifyPerks(parsePerks(y.perks)));
+    });
+}
+
+/**
+ * Tracks the slots we sent but the client has not confirmed yet, so the newest edit stays on screen
+ * (and is what the next edit builds on) while echoes of older sends or other lobby updates arrive.
+ */
+export class PendingSlots {
+    // The newest slots we sent, or null when the client's slots are the truth.
+    value: PlayerSlot[] | null = null;
+
+    private inFlight = 0;
+    private lastSeq = 0;
+
+    // Whether any lobby update arrived since the newest send.
+    private receivedSinceSend = false;
+
+    /**
+     * Call when sending slots. @returns the number to pass to done().
+     */
+    sent(slots: PlayerSlot[]): number {
+        this.value = slots;
+        this.inFlight++;
+        this.receivedSinceSend = false;
+        return ++this.lastSeq;
+    }
+
+    /**
+     * Call when a send finished.
+     */
+    done(seq: number, ok: boolean) {
+        this.inFlight = Math.max(0, this.inFlight - 1);
+
+        // A failed send only matters if nothing newer replaced it.
+        if (!ok && seq === this.lastSeq) {
+            this.value = null;
+            return;
+        }
+
+        // Everything is answered and the client already sent its slots back since: they are the truth.
+        if (this.inFlight === 0 && this.receivedSinceSend) this.value = null;
+    }
+
+    /**
+     * Call when the client sends the lobby's slots.
+     */
+    received(slots: PlayerSlot[]) {
+        this.receivedSinceSend = true;
+        if (this.inFlight === 0 || (this.value && sameSlots(this.value, slots))) this.value = null;
+    }
+}

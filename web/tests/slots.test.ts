@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    normalizeSlots, parsePerks, recommendedPerks, setChampion, setPosition, setSpell, stringifyPerks, updateSlot,
+    normalizeSlots, parsePerks, PendingSlots, recommendedPerks, sameSlots, setChampion, setPosition, setSpell, stringifyPerks, updateSlot,
     type PlayerSlot
 } from "../src/components/lobby/quick-play/slots.ts";
 
@@ -94,4 +94,70 @@ test("recommendedPerks converts a suggested page from the client", () => {
         perkSubStyle: 8100
     });
     assert.deepEqual(recommendedPerks({ primaryPerkStyleId: 8300, secondaryPerkStyleId: 8100, perks: [] }).perkIds, [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
+test("sameSlots compares what the client keeps, not how perks are spelled", () => {
+    const a = midJungle();
+    a[0].perks = LEONA_PERKS;
+    const b = midJungle();
+    b[0].perks = JSON.stringify(JSON.parse(LEONA_PERKS), null, 1);
+    assert.equal(sameSlots(a, b), true);
+    assert.equal(sameSlots(a, updateSlot(a, 1, { skinId: 11009 })), false);
+});
+
+// Distinct, valid perks strings for the PendingSlots tests.
+const P_A = "{\"perkIds\":[8112,0,0,0,0,0,0,0,0],\"perkStyle\":8100,\"perkSubStyle\":8400}";
+const P_AB = "{\"perkIds\":[8112,8143,0,0,0,0,0,0,0],\"perkStyle\":8100,\"perkSubStyle\":8400}";
+const P_OTHER = "{\"perkIds\":[8112,8143,8140,0,0,0,0,0,0],\"perkStyle\":8100,\"perkSubStyle\":8400}";
+
+test("PendingSlots keeps the newest edit while older echoes arrive", () => {
+    const base = midJungle();
+    const withA = updateSlot(base, 0, { perks: P_A });
+    const withAB = updateSlot(base, 0, { perks: P_AB });
+    const pending = new PendingSlots();
+
+    const first = pending.sent(withA);
+    const second = pending.sent(withAB);
+    pending.received(withA); // echo of the first send while the second is in flight
+    assert.equal(pending.value, withAB);
+
+    pending.done(first, true);
+    assert.equal(pending.value, withAB);
+    pending.received(withAB);
+    assert.equal(pending.value, null);
+    pending.done(second, true);
+    assert.equal(pending.value, null);
+});
+
+test("PendingSlots clears when the client answers and nothing is in flight", () => {
+    const pending = new PendingSlots();
+    const next = updateSlot(midJungle(), 0, { perks: P_A });
+
+    const seq = pending.sent(next);
+    pending.done(seq, true);
+    assert.equal(pending.value, next); // echo not here yet: keep showing the edit
+    pending.received(midJungle()); // unrelated lobby update, nothing in flight anymore
+    assert.equal(pending.value, null);
+});
+
+test("PendingSlots only drops a failed send if it is still the newest", () => {
+    const base = midJungle();
+    const pending = new PendingSlots();
+    const first = pending.sent(updateSlot(base, 0, { perks: P_A }));
+    const newer = updateSlot(base, 0, { perks: P_AB });
+    const second = pending.sent(newer);
+
+    pending.done(first, false);
+    assert.equal(pending.value, newer);
+    pending.done(second, false);
+    assert.equal(pending.value, null);
+});
+
+test("PendingSlots clears after the last send if its echo already came", () => {
+    const base = midJungle();
+    const pending = new PendingSlots();
+    const first = pending.sent(updateSlot(base, 0, { perks: P_A }));
+    pending.received(updateSlot(base, 0, { perks: P_OTHER }));
+    pending.done(first, true);
+    assert.equal(pending.value, null);
 });
