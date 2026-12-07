@@ -10,7 +10,8 @@
         "serve": "vite",
         "build": "vue-tsc --noEmit && vite build",
         "typecheck": "vue-tsc --noEmit",
-        "preview": "vite preview"
+        "preview": "vite preview",
+        "test": "node --test tests/"
     },
     "dependencies": {
         "vue": "^3.5.47",
