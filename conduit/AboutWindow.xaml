@@ -5,62 +5,6 @@
         WindowStartupLocation="CenterScreen" Background="#010A13" Closing="Window_Closing"
         FontFamily="Segoe UI" FontSize="13" Foreground="#F0E6D2" UseLayoutRounding="True">
 
-    <Window.Resources>
-        <SolidColorBrush x:Key="Gold" Color="#C8AA6E" />
-        <SolidColorBrush x:Key="Muted" Color="#A09B8C" />
-        <SolidColorBrush x:Key="Teal" Color="#0AC8B9" />
-        <SolidColorBrush x:Key="CardBackground" Color="#0A1428" />
-        <SolidColorBrush x:Key="CardBorder" Color="#1E2D3D" />
-
-        <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Gold}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-
-        <Style x:Key="StepNumber" TargetType="Border">
-            <Setter Property="Width" Value="22" />
-            <Setter Property="Height" Value="22" />
-            <Setter Property="CornerRadius" Value="11" />
-            <Setter Property="BorderBrush" Value="{StaticResource Gold}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="VerticalAlignment" Value="Top" />
-            <Setter Property="Margin" Value="0,0,10,0" />
-        </Style>
-
-        <Style x:Key="LinkButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#F0E6D2" />
-            <Setter Property="BorderBrush" Value="{StaticResource Gold}" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Padding" Value="14,6" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="2" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="#1E2D3D" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="#0A1428" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource LinkButton}">
-            <Setter Property="Foreground" Value="#E8A3A3" />
-            <Setter Property="BorderBrush" Value="#6B3434" />
-        </Style>
-    </Window.Resources>
-
     <StackPanel Background="#010A13">
         <!-- Header -->
         <Border Padding="24,20" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,0,1">
@@ -168,6 +112,7 @@
             <DockPanel LastChildFill="True">
                 <Button Content="Uninstall" Style="{StaticResource DangerButton}" Click="Uninstall" DockPanel.Dock="Right" Margin="8,0,0,0" />
                 <Button Content="Source code" Style="{StaticResource LinkButton}" Click="OpenGithub" DockPanel.Dock="Right" />
+                <Button Content="Debug" Style="{StaticResource LinkButton}" Click="OpenDebug" DockPanel.Dock="Right" Margin="0,0,8,0" />
                 <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap">
                     A local fork of Mimic, originally made by molenzwiebel and contributors.
                 </TextBlock>

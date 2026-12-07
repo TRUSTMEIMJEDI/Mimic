@@ -50,6 +50,39 @@ namespace Conduit
         }
 
         /**
+         * The phones connected with the right access code, oldest first.
+         */
+        public IReadOnlyList<PhoneInfo> Phones
+        {
+            get
+            {
+                lock (sync)
+                {
+                    return peers
+                        .Where(p => p.Handler != null)
+                        .OrderBy(p => p.ConnectedAt)
+                        .Select(p => new PhoneInfo(p.Id, p.Address, p.Handler?.Device ?? "", p.Handler?.Browser ?? "", p.ConnectedAt))
+                        .ToList();
+                }
+            }
+        }
+
+        /**
+         * Disconnects one phone. Returns false if no phone has that id (any more).
+         */
+        public bool Disconnect(string id)
+        {
+            Peer peer;
+            lock (sync) peer = peers.FirstOrDefault(p => p.Id == id);
+            if (peer == null) return false;
+
+            // RunAsync notices the closed socket, removes the peer and raises PhonesChanged.
+            DebugLogger.Global.WriteMessage("LocalRelay: disconnecting phone " + peer.Address + " on request.");
+            peer.Close();
+            return true;
+        }
+
+        /**
          * Disconnects every phone. Called when League closes.
          */
         public void DisconnectAll()
@@ -68,9 +101,9 @@ namespace Conduit
         /**
          * Runs one phone connection until it closes. Called by the web server after the WebSocket handshake.
          */
-        public async Task RunAsync(WebSocket socket)
+        public async Task RunAsync(WebSocket socket, string address)
         {
-            var peer = new Peer(socket);
+            var peer = new Peer(socket, address);
             lock (sync) peers.Add(peer);
 
             try
@@ -161,7 +194,9 @@ namespace Conduit
                     return true;
                 }
 
-                peer.Handler = new MobileConnectionHandler(league, msg => peer.Enqueue("[" + (long) RelayOpcode.Receive + "," + msg + "]"));
+                var handler = new MobileConnectionHandler(league, msg => peer.Enqueue("[" + (long) RelayOpcode.Receive + "," + msg + "]"));
+                handler.Identified += () => PhonesChanged?.Invoke();
+                peer.Handler = handler;
                 peer.Enqueue("[" + (long) RelayOpcode.ConnectPublicKey + "," + SimpleJson.SerializeObject(CryptoHelpers.ExportPublicKey()) + "]");
                 PhonesChanged?.Invoke();
                 return true;
@@ -185,14 +220,18 @@ namespace Conduit
         private class Peer
         {
             public readonly WebSocket Socket;
+            public readonly string Id = Guid.NewGuid().ToString("N");
+            public readonly string Address;
+            public readonly DateTime ConnectedAt = DateTime.Now;
             public volatile MobileConnectionHandler Handler;
 
             private readonly Channel<string> outgoing = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
             private int closed;
 
-            public Peer(WebSocket socket)
+            public Peer(WebSocket socket, string address)
             {
                 Socket = socket;
+                Address = address;
             }
 
             public void Enqueue(string message)
@@ -230,6 +269,12 @@ namespace Conduit
             }
         }
     }
+
+    /**
+     * A connected phone, as shown in the Debug window. Device and Browser are "" until the phone
+     * sends its handshake.
+     */
+    record PhoneInfo(string Id, string Address, string Device, string Browser, DateTime ConnectedAt);
 
     /**
      * Opcodes of Rift's mobile protocol, which the web interface speaks.

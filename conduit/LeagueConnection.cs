@@ -34,6 +34,13 @@ namespace Conduit
         private volatile string port;
         private volatile AuthenticationHeaderValue authorization;
         private volatile bool connected;
+        private volatile bool detected;
+        private volatile string status = WAITING;
+
+        public const string WAITING = "League is not running";
+        public const string CONNECTING = "League is running; connecting to it";
+        public const string CONNECTED = "Connected to League";
+
         private int connectLoopRunning;
 
         public event Action OnConnected;
@@ -41,9 +48,25 @@ namespace Conduit
         public event Action<OnWebsocketEventArgs> OnWebsocketEvent;
 
         /**
+         * Raised (on a background thread) when Status changes.
+         */
+        public event Action StatusChanged;
+
+        /**
          * Returns if this connection is currently connected.
          */
         public bool IsConnected => connected;
+
+        /**
+         * Whether a League client process was found, even if we could not connect to it (yet).
+         */
+        public bool IsDetected => connected || detected;
+
+        /**
+         * What we are doing about League, in words: one of the constants above, or why we cannot
+         * connect (e.g. LeagueUtils.ADMIN_PROBLEM).
+         */
+        public string Status => status;
 
         /**
          * Creates a new LeagueConnection instance. This will immediately start trying
@@ -79,9 +102,12 @@ namespace Conduit
                     while (!connected)
                     {
                         var result = await TryConnect();
+                        detected = result != ConnectResult.NotRunning;
+                        if (result == ConnectResult.NotRunning) SetStatus(WAITING);
+                        else if (result == ConnectResult.Failed) SetStatus(CONNECTING);
                         if (result == ConnectResult.Connected) break;
 
-                        if (result == ConnectResult.NotRunning)
+                        if (result == ConnectResult.NotRunning || result == ConnectResult.Unreadable)
                         {
                             failedDelay = MIN_FAILED_RETRY_DELAY;
                             await Task.Delay(NOT_RUNNING_RETRY_DELAY);
@@ -113,8 +139,15 @@ namespace Conduit
         private async Task<ConnectResult> TryConnect()
         {
             // Check league status, abort if league is not running.
-            var status = LeagueUtils.GetLeagueStatus();
-            if (status == null) return ConnectResult.NotRunning;
+            var status = LeagueUtils.GetLeagueStatus(out var problem);
+            if (status == null)
+            {
+                if (problem == null) return ConnectResult.NotRunning;
+
+                if (problem != this.status) DebugLogger.Global.WriteWarning(problem);
+                SetStatus(problem);
+                return ConnectResult.Unreadable;
+            }
 
             var socket = new WebSocketConnection("wss://127.0.0.1:" + status.Value.Port + "/", "wamp");
 
@@ -141,6 +174,7 @@ namespace Conduit
             port = status.Value.Port;
             socketConnection = socket;
             connected = true;
+            SetStatus(CONNECTED);
 
             // Emit our events.
             try
@@ -170,6 +204,7 @@ namespace Conduit
             port = null;
             authorization = null;
             socketConnection = null;
+            SetStatus(WAITING);
 
             // Notify observers.
             try
@@ -182,6 +217,21 @@ namespace Conduit
             }
 
             StartConnectLoop();
+        }
+
+        private void SetStatus(string value)
+        {
+            if (status == value) return;
+            status = value;
+
+            try
+            {
+                StatusChanged?.Invoke();
+            }
+            catch (Exception e)
+            {
+                DebugLogger.Global.WriteError($"Exception in StatusChanged handler: {e}");
+            }
         }
 
         /**
@@ -241,6 +291,9 @@ namespace Conduit
         {
             Connected,
             NotRunning,
+
+            // League runs, but we could not read how to connect to it (e.g. it runs as administrator).
+            Unreadable,
             Failed
         }
     }

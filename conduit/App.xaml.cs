@@ -9,12 +9,19 @@ namespace Conduit
     {
         private NotifyIcon icon;
         private ToolStripMenuItem codeMenuItem;
+        private ToolStripMenuItem leagueMenuItem;
         private ConnectionManager manager;
         private AboutWindow aboutWindow;
+        private DebugWindow debugWindow;
 
         public App()
         {
             codeMenuItem = new ToolStripMenuItem
+            {
+                Enabled = false
+            };
+
+            leagueMenuItem = new ToolStripMenuItem
             {
                 Enabled = false
             };
@@ -24,10 +31,15 @@ namespace Conduit
             {
                 Enabled = false
             });
+            menu.Items.Add(leagueMenuItem);
             menu.Items.Add(codeMenuItem);
             menu.Items.Add(new ToolStripMenuItem("Connect a phone / Settings", null, (sender, ev) =>
             {
                 ShowAboutWindow();
+            }));
+            menu.Items.Add(new ToolStripMenuItem("Debug", null, (sender, ev) =>
+            {
+                ShowDebugWindow();
             }));
             menu.Items.Add(new ToolStripMenuItem("Quit", null, (a, b) => Shutdown()));
 
@@ -55,6 +67,8 @@ namespace Conduit
             Exit += (a, b) => icon.Dispose();
 
             manager = new ConnectionManager(this);
+            manager.StatusChanged += () => Dispatcher.BeginInvoke(new System.Action(UpdateLeagueMenuItem));
+            UpdateLeagueMenuItem();
             WebServer.Start(manager.Relay);
             codeMenuItem.Text = "Access Code: " + Persistence.GetAccessCode();
 
@@ -63,6 +77,16 @@ namespace Conduit
             {
                 ShowNotification("Mimic will run in the background. Click this notification or the Mimic icon in the system tray for more information and how to connect from your phone.");
             }
+        }
+
+        /**
+         * Shows in the tray menu whether we are connected to League.
+         */
+        private void UpdateLeagueMenuItem()
+        {
+            leagueMenuItem.Text = manager.IsLeagueRunning ? "League: connected"
+                : manager.LeagueStatus == LeagueUtils.ADMIN_PROBLEM ? "League: run Conduit as administrator"
+                : "League: waiting";
         }
 
         /**
@@ -79,6 +103,29 @@ namespace Conduit
 
             if (aboutWindow.WindowState == System.Windows.WindowState.Minimized) aboutWindow.WindowState = System.Windows.WindowState.Normal;
             aboutWindow.Activate();
+        }
+
+        /**
+         * Opens the Debug window, or brings it to the front if it is already open. Always on this
+         * app's UI thread: a window on a thread of its own would keep Conduit running after Quit.
+         */
+        public void ShowDebugWindow()
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new System.Action(ShowDebugWindow));
+                return;
+            }
+
+            if (debugWindow == null)
+            {
+                debugWindow = new DebugWindow(manager);
+                debugWindow.Closed += (sender, e) => debugWindow = null;
+                debugWindow.Show();
+            }
+
+            if (debugWindow.WindowState == System.Windows.WindowState.Minimized) debugWindow.WindowState = System.Windows.WindowState.Normal;
+            debugWindow.Activate();
         }
 
         /**

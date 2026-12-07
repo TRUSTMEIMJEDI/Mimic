@@ -75,6 +75,16 @@ namespace Conduit
         public static string Url { get; private set; }
 
         /**
+         * Why the server is not running, when Url is null. Shown in the Debug window.
+         */
+        public static string Error { get; private set; }
+
+        /**
+         * This PC's local network addresses found at start, best first (Url uses the first one).
+         */
+        public static IReadOnlyList<string> Addresses { get; private set; } = new List<string>();
+
+        /**
          * Starts serving. Never throws: on failure it logs and leaves Url null, so callers fall back
          * to the hosted web interface.
          */
@@ -88,13 +98,16 @@ namespace Conduit
                 if (!files.ContainsKey("index.html"))
                 {
                     DebugLogger.Global.WriteWarning("WebServer: no web interface embedded in this build, not serving it.");
+                    Error = "This build has no web interface embedded.";
                     return;
                 }
 
                 var addresses = GetLocalAddresses();
+                Addresses = addresses;
                 if (addresses.Count == 0)
                 {
                     DebugLogger.Global.WriteWarning("WebServer: no local network address found, not serving the web interface.");
+                    Error = "This PC has no local network address. Connect it to your Wi-Fi or network and restart Mimic.";
                     return;
                 }
 
@@ -111,6 +124,9 @@ namespace Conduit
             catch (Exception ex)
             {
                 DebugLogger.Global.WriteError("WebServer: failed to start: " + ex);
+                Error = ex is SocketException socketError && socketError.SocketErrorCode == SocketError.AddressAlreadyInUse
+                    ? "Port " + PORT + " is used by another program."
+                    : ex.Message;
                 Url = null;
             }
         }
@@ -231,6 +247,7 @@ namespace Conduit
                 try
                 {
                     client.NoDelay = true;
+                    var remoteAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "unknown";
                     using (var ssl = new SslStream(client.GetStream(), false))
                     {
                         using (var handshakeTimeout = new CancellationTokenSource(IDLE_TIMEOUT))
@@ -269,7 +286,7 @@ namespace Conduit
                             Buffer.BlockCopy(buffer, consumed, buffer, 0, buffered - consumed);
                             buffered -= consumed;
 
-                            var keepAlive = await Respond(ssl, head);
+                            var keepAlive = await Respond(ssl, head, remoteAddress);
                             if (!keepAlive) return;
                         }
                     }
@@ -301,7 +318,7 @@ namespace Conduit
         /**
          * Writes the response to one request. Returns whether the connection may be reused.
          */
-        private static async Task<bool> Respond(Stream stream, string head)
+        private static async Task<bool> Respond(Stream stream, string head, string remoteAddress)
         {
             var lines = head.Split(new[] { "\r\n" }, StringSplitOptions.None);
             var parts = lines[0].Split(' ');
@@ -329,7 +346,7 @@ namespace Conduit
 
             if (path == "mobile" && method == "GET")
             {
-                await AcceptWebSocket(stream, lines);
+                await AcceptWebSocket(stream, lines, remoteAddress);
                 return false;
             }
 
@@ -356,7 +373,7 @@ namespace Conduit
          * Completes the WebSocket handshake for /mobile and hands the socket to the relay. Returns when
          * the phone disconnects.
          */
-        private static async Task AcceptWebSocket(Stream stream, string[] lines)
+        private static async Task AcceptWebSocket(Stream stream, string[] lines, string remoteAddress)
         {
             var upgrade = Header(lines, "Upgrade");
             var key = Header(lines, "Sec-WebSocket-Key");
@@ -390,7 +407,7 @@ namespace Conduit
                 KeepAliveTimeout = WEBSOCKET_KEEP_ALIVE_TIMEOUT
             }))
             {
-                await relay.RunAsync(socket);
+                await relay.RunAsync(socket, remoteAddress);
             }
         }
 

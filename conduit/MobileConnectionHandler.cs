@@ -28,6 +28,17 @@ namespace Conduit
         private SendMessageDelegate Send;
         private SendMessageDelegate SendRaw;
 
+        /**
+         * The phone's device and browser names from its handshake, or null before it.
+         */
+        public string Device { get; private set; }
+        public string Browser { get; private set; }
+
+        /**
+         * Raised (on the relay's receive thread) once Device and Browser are known.
+         */
+        public event Action Identified;
+
         public MobileConnectionHandler(LeagueConnection league, SendMessageDelegate send)
         {
             this.league = league;
@@ -93,6 +104,10 @@ namespace Conduit
 
                 dynamic contents = SimpleJson.DeserializeObject(info);
                 if (contents["secret"] == null || contents["identity"] == null || contents["device"] == null || contents["browser"] == null) return;
+
+                Device = (string) contents["device"];
+                Browser = (string) contents["browser"];
+                Identified?.Invoke();
 
                 // If this device is already approved, immediately respond.
                 if (Persistence.IsDeviceApproved(contents["identity"]))

@@ -5,6 +5,11 @@ namespace Conduit
 {
     public class DebugLogger
     {
+        /**
+         * The file the global log is written to.
+         */
+        public static readonly string FilePath = Path.Combine(Persistence.DATA_DIRECTORY, "global.txt");
+
         public static DebugLogger Global = new DebugLogger("global.txt");
 
         // Written to from many threads (League, Rift and UI), so all access goes through a synchronized wrapper.
