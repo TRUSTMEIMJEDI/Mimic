@@ -1,17 +1,25 @@
-import { DatabaseSync } from "node:sqlite";
-
-let database: DatabaseSync | undefined;
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 interface ConduitInstance {
     code: string;
     public_key: string;
 }
 
+interface Statements {
+    codeExists: StatementSync;
+    findByPublicKey: StatementSync;
+    insert: StatementSync;
+    lookup: StatementSync;
+    updatePublicKey: StatementSync;
+}
+
+let statements: Statements | undefined;
+
 /**
- * Creates or loads the sqlite database.
+ * Creates or loads the sqlite database and prepares the statements used by this module.
  */
 export function create() {
-    database = new DatabaseSync("database.db");
+    const database = new DatabaseSync("database.db");
 
     database.exec(`
         CREATE TABLE IF NOT EXISTS \`conduit_instances\` (
@@ -19,20 +27,31 @@ export function create() {
             \`public_key\`	TEXT,
             PRIMARY KEY(\`code\`)
         );
+
+        -- generateCode looks instances up by public key on every /register.
+        CREATE INDEX IF NOT EXISTS \`conduit_instances_public_key\` ON \`conduit_instances\` (\`public_key\`);
     `);
+
+    // Prepare every statement once instead of on every call.
+    statements = {
+        codeExists: database.prepare(`SELECT 1 FROM conduit_instances WHERE code = ? LIMIT 1`),
+        findByPublicKey: database.prepare(`SELECT * FROM conduit_instances WHERE public_key = ? LIMIT 1`),
+        insert: database.prepare(`INSERT INTO conduit_instances VALUES (?, ?)`),
+        lookup: database.prepare(`SELECT * FROM conduit_instances WHERE code = ? LIMIT 1`),
+        updatePublicKey: database.prepare(`UPDATE conduit_instances SET public_key = ? WHERE code = ?`)
+    };
 }
 
-function db(): DatabaseSync {
-    if (!database) throw new Error("Database not loaded yet.");
-    return database;
+function stmts(): Statements {
+    if (!statements) throw new Error("Database not loaded yet.");
+    return statements;
 }
 
 /**
  * @returns whether an entry with the specified code exists
  */
 function codeExists(code: string): boolean {
-    const row = db().prepare(`SELECT COUNT(*) as count FROM conduit_instances WHERE code = ?`).get(code) as { count: number };
-    return row.count > 0;
+    return stmts().codeExists.get(code) !== undefined;
 }
 
 /**
@@ -41,7 +60,7 @@ function codeExists(code: string): boolean {
  * if it already existed.
  */
 export function generateCode(pubkey: string): string {
-    const existing = db().prepare(`SELECT * FROM conduit_instances WHERE public_key = ? LIMIT 1`).get(pubkey) as ConduitInstance | undefined;
+    const existing = stmts().findByPublicKey.get(pubkey) as ConduitInstance | undefined;
     if (existing) return existing.code;
 
     let code: string;
@@ -50,7 +69,7 @@ export function generateCode(pubkey: string): string {
         code = (Math.floor(Math.random() * 900000) + 100000).toString();
     } while (codeExists(code));
 
-    db().prepare(`INSERT INTO conduit_instances VALUES (?, ?)`).run(code, pubkey);
+    stmts().insert.run(code, pubkey);
     return code;
 }
 
@@ -59,7 +78,7 @@ export function generateCode(pubkey: string): string {
  * key, or null if not found.
  */
 export function lookup(code: string): ConduitInstance | null {
-    const entry = db().prepare(`SELECT * FROM conduit_instances WHERE code = ? LIMIT 1`).get(code) as ConduitInstance | undefined;
+    const entry = stmts().lookup.get(code) as ConduitInstance | undefined;
     return entry || null;
 }
 
@@ -68,8 +87,6 @@ export function lookup(code: string): ConduitInstance | null {
  * said code and returns true. Else, returns false.
  */
 export function potentiallyUpdate(code: string, pubkey: string): boolean {
-    if (!codeExists(code)) return false;
-
-    db().prepare(`UPDATE conduit_instances SET public_key = ? WHERE code = ?`).run(pubkey, code);
-    return true;
+    // A single UPDATE both checks that the code exists and stores the key.
+    return Number(stmts().updatePublicKey.run(pubkey, code).changes) > 0;
 }

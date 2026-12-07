@@ -27,6 +27,9 @@ export default class WebSocketManager {
     private conduitToMobileMap = new Map<WebSocket, MobileConnection[]>();
     private mobileToConduitMap = new Map<WebSocket, MobileConnection>();
 
+    // Sockets that answered the last ping (or connected since). See the heartbeat in the constructor.
+    private aliveSockets = new WeakSet<WebSocket>();
+
     constructor() {
         this.mobileServer = new WebSocketServer({ noServer: true });
         this.mobileServer.on("connection", this.handleMobileConnection);
@@ -37,16 +40,36 @@ export default class WebSocketManager {
         });
         this.conduitServer.on("connection", this.handleConduitConnection);
 
+        // Every 10 seconds, ping our connected clients to stay connected. A client that did not
+        // answer the previous ping with a pong is considered dead (e.g. a half-open TCP connection
+        // after a phone lost signal) and is terminated, which runs the normal close cleanup.
         setInterval(() => {
-            // Every 10 seconds, ping our connected clients to stay connected.
-            this.mobileServer.clients.forEach(c => {
-                if (c.readyState === WebSocket.OPEN) c.ping();
-            });
+            for (const server of [this.mobileServer, this.conduitServer]) {
+                server.clients.forEach(c => {
+                    if (!this.aliveSockets.has(c)) {
+                        c.terminate();
+                        return;
+                    }
 
-            this.conduitServer.clients.forEach(c => {
-                if (c.readyState === WebSocket.OPEN) c.ping();
-            });
+                    this.aliveSockets.delete(c);
+                    if (c.readyState === WebSocket.OPEN) c.ping();
+                });
+            }
         }, 10000);
+    }
+
+    /**
+     * Sets up liveness tracking and error handling shared by mobile and conduit sockets.
+     * Without an "error" listener, `ws` errors (invalid frames, bad UTF-8, oversized payloads)
+     * would be thrown and take the whole relay down.
+     */
+    private trackSocket(ws: WebSocket, kind: string) {
+        this.aliveSockets.add(ws);
+        ws.on("pong", () => this.aliveSockets.add(ws));
+        ws.on("error", e => {
+            console.log("[-] Error on " + kind + " socket: " + errorMessage(e));
+            ws.terminate();
+        });
     }
 
     /**
@@ -99,6 +122,9 @@ export default class WebSocketManager {
             cb(true);
         } catch (e) {
             console.log("[-] Disconnected Conduit due to failed handshake: " + e);
+
+            // An invalid/expired token means Conduit has to register again, which it detects via the 401.
+            if (e instanceof jwt.JsonWebTokenError) return cb(false, 401, "Unauthorized");
             cb(false, 400, "Invalid Request");
         }
     };
@@ -112,6 +138,7 @@ export default class WebSocketManager {
         const code = request.code;
         if (!code) return;
         console.log("[+] Got a new Conduit connection from " + code);
+        this.trackSocket(ws, "conduit");
 
         // If there was a previous connection, close it.
         this.conduitConnections.get(code)?.close();
@@ -168,6 +195,7 @@ export default class WebSocketManager {
      */
     private handleMobileConnection = (ws: WebSocket) => {
         console.log("[+] Got a new mobile connection.");
+        this.trackSocket(ws, "mobile");
 
         // If we were connected to a conduit instance, send it a message that we closed.
         ws.on("close", () => {
