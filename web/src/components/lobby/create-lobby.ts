@@ -3,15 +3,20 @@ import { rootOf, type RootApi } from "../root/root-api";
 import { GAMEMODE_NAMES } from "@/constants";
 
 /**
- * Represents a game queue. These are shown based on availability and category.
+ * Represents a game queue, as returned by /lol-game-queues/v1/queues. The client's own
+ * game select screen groups queues into tabs by `gameSelectModeGroup` and orders the
+ * queues within a tab by `gameSelectPriority`; we do the same.
  */
 interface GameQueue {
-    category: string;
+    id: number;
+    mapId: number;
     gameMode: string;
     description: string;
-    id: number;
     queueAvailability: string;
-    mapId: number;
+    isVisible: boolean;
+    gameSelectCategory: string;
+    gameSelectModeGroup: string;
+    gameSelectPriority: number;
 }
 
 type MappedQueueList = { [key: string]: GameQueue[] };
@@ -23,10 +28,18 @@ for (const [path, url] of Object.entries(iconModules)) {
     ICON_PATHS[path.split("/").pop()!.replace(".png", "")] = url;
 }
 
+// Mode groups (tabs) in the order the client shows them, with their icon and title.
+// Groups not listed here come after these, with the rotating game mode icon.
+const MODE_GROUPS: { [key: string]: { icon: string, title: string } } = {
+    kSummonersRift: { icon: "sr", title: "Summoner’s Rift" },
+    kJade: { icon: "jd", title: "Classic" },
+    kARAM: { icon: "ha", title: "ARAM" },
+    kAlternativeLeagueGameModes: { icon: "alt", title: "Alternative Modes" },
+    kTeamfightTactics: { icon: "tft", title: "Teamfight Tactics" }
+};
+const MODE_GROUP_ORDER = Object.keys(MODE_GROUPS);
+
 /**
- * Quick note: All the logic for displaying which queues where is ripped directly from
- * the League client. If the logic seems dodgy or spaghetti, you know who to blame. <3
- *
  * Note that we only show PVP modes. Adding in a tabbing system for the few people that
  * do bots is a bit excessive, especially considering the slow queue time. Maybe if people
  * show interest.
@@ -36,8 +49,6 @@ export default defineComponent({
 
     data() {
         return {
-            enabledGameQueues: [] as number[],
-            defaultGameQueues: [] as number[],
             queues: [] as GameQueue[],
 
             selectedSection: "",
@@ -46,38 +57,21 @@ export default defineComponent({
     },
 
     mounted() {
-        // Helper function to return to the first queue of the first map if
-        // the set of available queues changes. This is easier than diffing and
-        // checking if the current queue is still available, and it is very
-        // unlikely that queues will change while the user is active anyway.
-        const resetCurrentSelection = () => {
+        this.root.observe("/lol-game-queues/v1/queues", data => {
+            this.queues = data.status === 200 ? data.content : [];
+
+            // Keep the current choice if it is still offered, else go to the
+            // first queue of the first tab.
+            const current = this.availableQueues[this.selectedSection];
+            if (current && current.some(q => q.id === this.selectedQueueId)) return;
+
             if (!this.sections.length) {
                 this.selectedSection = "";
                 this.selectedQueueId = 0;
                 return;
             }
 
-            // Queues changed, update
-            this.selectedSection = this.sections[0];
-            this.selectedQueueId = this.availableQueues[this.selectedSection][0].id;
-        };
-
-        // Observe enabled and default game queues.
-        this.root.observe("/lol-platform-config/v1/namespaces/LcuSocial/EnabledGameQueues", data => {
-            this.enabledGameQueues = data.status === 200 ? data.content.split(",").map((x: string) => +x) : [];
-            resetCurrentSelection();
-        });
-
-        // Observe enabled and default game queues.
-        this.root.observe("/lol-platform-config/v1/namespaces/LcuSocial/DefaultGameQueues", data => {
-            this.defaultGameQueues = data.status === 200 ? data.content.split(",").map((x: string) => +x) : [];
-            resetCurrentSelection();
-        });
-
-        // Update queue maps.
-        this.root.observe("/lol-game-queues/v1/queues", data => {
-            this.queues = data.status === 200 ? data.content : [];
-            resetCurrentSelection();
+            this.selectSection(this.sections[0]);
         });
     },
 
@@ -87,83 +81,51 @@ export default defineComponent({
         },
 
         /**
-         * Sorts queues by mapId-gameMode, limited to only the queues that are actually
-         * available. Also only recomputed if its dependencies change.
+         * The queues the client offers on its PvP game select screen, grouped by
+         * mode group (one tab each) and sorted in the order the client lists them.
          */
         availableQueues(): MappedQueueList {
             const ret: MappedQueueList = {};
 
-            // Collect queues.
             for (const queue of this.queues) {
-                if (queue.category !== "PvP") continue; // only render pvp queues
-                if (queue.queueAvailability !== "Available" || !this.enabledGameQueues.includes(queue.id)) continue;
+                if (queue.gameSelectCategory !== "kPvP" || !queue.isVisible) continue;
+                if (queue.queueAvailability !== "Available" || !queue.gameSelectModeGroup) continue;
 
-                const key = queue.mapId + "-" + queue.gameMode;
-                if (!ret[key]) ret[key] = [];
-
-                ret[key].push(queue);
+                (ret[queue.gameSelectModeGroup] ||= []).push(queue);
             }
 
-            // Sort queues on whether they appear in the defaults list, and if yes where.
+            // Higher priority first. Ties go by id, which puts ARAM before ARAM: Chaos like the client.
             for (const queues of Object.values(ret)) {
-                queues.sort((a, b) => {
-                    const aDefaultIndex = this.defaultGameQueues.indexOf(a.id);
-                    const bDefaultIndex = this.defaultGameQueues.indexOf(b.id);
-
-                    if (aDefaultIndex !== -1) {
-                        if (bDefaultIndex !== -1) {
-                            // Both are in the defaults, return the one that appears earlier.
-                            return aDefaultIndex - bDefaultIndex;
-                        }
-
-                        // Only a appears in the defaults, so it should go first.
-                        return -1;
-                    }
-
-                    // Only b appears in the deffaults, so it should go first.
-                    if (bDefaultIndex !== -1) {
-                        return 1;
-                    }
-
-                    // Neither are in the defaults, we don't care about the order.
-                    return 0;
-                });
+                queues.sort((a, b) => (b.gameSelectPriority - a.gameSelectPriority) || (a.id - b.id));
             }
 
             return ret;
         },
 
         /**
-         * Sorts the available sections (mapId-gamemode) by the order in which they should
-         * appear on the screen.
+         * The mode groups that have queues, in the order the client shows them.
          */
         sections(): string[] {
-            return Object.keys(this.availableQueues).sort((a, b) => {
-                const [aMap, aGameMode] = a.split("-");
-                const [bMap, bGameMode] = b.split("-");
+            const rank = (group: string) => {
+                const index = MODE_GROUP_ORDER.indexOf(group);
+                return index === -1 ? MODE_GROUP_ORDER.length : index;
+            };
 
-                // First, prefer map 11 (rift) over anything else.
-                if (aMap === "11" && bMap !== "11") return -1;
-                if (bMap === "11") return 1;
-
-                // Then, prefer classic over anything other.
-                if (aGameMode === "CLASSIC" && bGameMode !== "CLASSIC") return -1;
-                if (bGameMode === "CLASSIC") return 1;
-
-                // Finally, prefer ARAM over anything else.
-                if (aGameMode === "ARAM" && bGameMode !== "ARAM") return -1;
-                if (bGameMode === "ARAM") return 1;
-
-                // Else, return 0.
-                return 0;
-            });
+            return Object.keys(this.availableQueues).sort((a, b) => rank(a) - rank(b));
         },
 
         /**
-         * @returns the gamemode name for the currently selected section
+         * @returns the title for the currently selected section
          */
         sectionTitle(): string {
-            return GAMEMODE_NAMES[this.selectedSection.toLowerCase()] || "Rotating Game Mode";
+            // The alternative modes tab is named after its mode when it holds only one (e.g. Arena).
+            const queues = this.availableQueues[this.selectedSection] || [];
+            if (this.selectedSection === "kAlternativeLeagueGameModes" && queues.length && queues.every(q => q.gameMode === queues[0].gameMode)) {
+                const name = GAMEMODE_NAMES[(queues[0].mapId + "-" + queues[0].gameMode).toLowerCase()];
+                if (name) return name;
+            }
+
+            return MODE_GROUPS[this.selectedSection]?.title || "Rotating Game Mode";
         }
     },
 
@@ -178,17 +140,10 @@ export default defineComponent({
         },
 
         /**
-         * @returns the url to the map icon for the specified section
+         * @returns the url to the icon for the specified section
          */
         sectionIcon(section: string, extra: string) {
-            const mapName = (<{ [key: string]: string }>{
-                "10-CLASSIC": "tt",
-                "11-CLASSIC": "sr",
-                "12-ARAM": "ha",
-                "22-TFT": "tft"
-            })[section] || "rgm";
-
-            return ICON_PATHS[mapName + "-" + extra];
+            return ICON_PATHS[(MODE_GROUPS[section]?.icon || "rgm") + "-" + extra];
         },
 
         /**

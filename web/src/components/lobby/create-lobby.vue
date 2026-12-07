@@ -98,10 +98,11 @@
         margin-top 30px
 
         .section
+            box-sizing border-box
             position relative
             padding 10px
-            width 20vw
-            height 20vw
+            width 18vw
+            height 18vw
 
         .section img
             position absolute
