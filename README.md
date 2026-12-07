@@ -18,9 +18,13 @@ The original Mimic connected your phone to your PC through Mimic's servers on th
 - The phone and Conduit **encrypt everything** they send each other, on top of HTTPS. The first time a phone connects, Conduit asks you to approve it on your PC.
 - A 6-digit **access code**, made on your PC, keeps other pages and devices out. The QR code fills it in for you.
 
+## Download
+
+Download `Conduit.exe` from the [latest release](https://github.com/TRUSTMEIMJEDI/Mimic/releases/latest) (currently [3.0.0](https://github.com/TRUSTMEIMJEDI/Mimic/releases/tag/v3.0.0)). It is a single file for 64-bit Windows 10/11 and needs no install.
+
 ## Getting started
 
-1. Run `Conduit.exe`. A Mimic icon appears in the system tray.
+1. Run `Conduit.exe` on the PC that runs League. A Mimic icon appears in the system tray.
 2. Click the tray icon to open **Connect a phone**.
 3. Connect your phone to the same Wi-Fi as your PC and scan the QR code.
 4. Your phone warns that the connection is not private. This is expected: your PC made its own certificate, because no public certificate authority can vouch for a local address. Tap **Advanced**, then **Proceed**. Your browser may ask again from time to time (Chrome forgets the exception after about a week), and whenever your PC's IP address changes.
