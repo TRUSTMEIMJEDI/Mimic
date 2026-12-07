@@ -22,6 +22,9 @@ export default defineComponent({
             // List of champions that the current user can ban. Includes already banned champions.
             bannableChampions: [] as number[],
 
+            // ARAM: Mayhem offers a small subset of champions instead of the full pool. Empty otherwise.
+            subsetChampions: [] as number[],
+
             searchTerm: "",
 
             // Champion we tapped that the client has not confirmed yet, shown as selected right away.
@@ -40,6 +43,12 @@ export default defineComponent({
         this.root.observe("/lol-champ-select/v1/bannable-champion-ids", result => {
             if (result.status === 200) this.bannableChampions = result.content;
         });
+
+        this.root.observe("/lol-lobby-team-builder/champ-select/v1/subset-champion-list", result => {
+            this.subsetChampions = result.status === 200 && Array.isArray(result.content)
+                ? result.content.filter((id: unknown) => typeof id === "number")
+                : [];
+        });
     },
 
     mounted() {
@@ -56,6 +65,7 @@ export default defineComponent({
     unmounted() {
         this.root.unobserve("/lol-champ-select/v1/pickable-champion-ids");
         this.root.unobserve("/lol-champ-select/v1/bannable-champion-ids");
+        this.root.unobserve("/lol-lobby-team-builder/champ-select/v1/subset-champion-list");
     },
 
     computed: {
@@ -73,6 +83,15 @@ export default defineComponent({
         selectableChampions(): number[] {
             if (!this.state) return [];
             const details = this.champSelect.championDetails;
+            // Ignores case and punctuation, so "kaisa" finds Kai'Sa.
+            const matches = (id: number) => !!details[id] && matchesSearch(this.searchTerm, details[id].name, details[id].id);
+            const byName = (a: number, b: number) => details[a].name.localeCompare(details[b].name);
+
+            // ARAM: Mayhem offers a subset directly; bans do not filter that subset.
+            if (this.subsetChampions.length > 0) {
+                return this.subsetChampions.filter(matches).sort(byName);
+            }
+
             const currentTurn = this.champSelect.currentTurn;
             const isCurrentlyBanning = !!currentTurn && currentTurn.filter(x => x.type === "ban" && x.actorCellId === this.state.localPlayerCellId && !x.completed).length > 0;
 
@@ -84,10 +103,7 @@ export default defineComponent({
                 : this.pickableChampions;
             const selectable = clientSelectable.filter(x => bannedChamps.indexOf(x) === -1);
 
-            // Ignores case and punctuation, so "kaisa" finds Kai'Sa.
-            return selectable
-                .filter(x => details[x] && matchesSearch(this.searchTerm, details[x].name, details[x].id))
-                .sort((a, b) => details[a].name.localeCompare(details[b].name));
+            return selectable.filter(matches).sort(byName);
         },
 
         /**
