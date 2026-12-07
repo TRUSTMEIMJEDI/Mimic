@@ -38,3 +38,13 @@ export function benchChampionIds(state: { benchChampions?: { championId: number 
     if (Array.isArray(state.benchChampions)) return state.benchChampions.map(x => x.championId);
     return Array.isArray(state.benchChampionIds) ? state.benchChampionIds : [];
 }
+
+/**
+ * Draft starts with planning, where the client asks everyone to declare (pre-pick) a champion.
+ * @returns whether the picker should open for that: the phase just became PLANNING and our pick
+ * has no champion declared yet
+ */
+export function shouldOpenDeclare(oldPhase: string, newPhase: string, actions: ChampSelectAction[][], localCellId: number): boolean {
+    if (newPhase !== "PLANNING" || oldPhase === "PLANNING") return false;
+    return actions.flat().some(x => x.type === "pick" && x.actorCellId === localCellId && !x.completed && !x.championId);
+}

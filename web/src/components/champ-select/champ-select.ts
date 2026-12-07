@@ -14,7 +14,8 @@ import SkinPicker from "./skin-picker.vue";
 import MagicBackground from "../../static/magic-background.jpg";
 import { setWakeLock } from "@/util/wake-lock";
 import { summonerName } from "@/util/summoner";
-import { findOwnAction } from "./actions";
+import { findOwnAction, shouldOpenDeclare } from "./actions";
+import type { SwapContract } from "./swaps";
 import { LatestOnly } from "@/util/latest";
 
 export interface ChampSelectMember {
@@ -66,11 +67,10 @@ export interface ChampSelectState {
     theirTeam: ChampSelectMember[];
 
     timer: ChampSelectTimer;
-    trades: {
-        id: number;
-        cellId: number;
-        state: string; // this is an enum.
-    };
+    // Champion trades, and requests to swap roles or pick order, one entry per teammate (cellId).
+    trades?: SwapContract[];
+    positionSwaps?: SwapContract[];
+    pickOrderSwaps?: SwapContract[];
 
     benchEnabled: boolean;
     benchChampions?: { championId: number }[]; // current clients
@@ -363,11 +363,17 @@ export default defineComponent({
             }
 
             const oldAction = this.state ? this.getActions(this.state.localPlayer) : undefined;
+            const oldPhase = this.state ? this.state.timer.phase : "";
             this.state = newState;
 
             const newAction = this.getActions(newState.localPlayer);
             // If we didn't have an action and have one now, or if the actions differ in id, present the champion picker.
             if ((!oldAction && newAction) || (newAction && oldAction && oldAction.id !== newAction.id)) {
+                this.pickingChampion = true;
+            }
+
+            // Draft starts with planning: open the picker once to declare a champion, like the client.
+            if (shouldOpenDeclare(oldPhase, newState.timer.phase, newState.actions, newState.localPlayerCellId)) {
                 this.pickingChampion = true;
             }
         },
