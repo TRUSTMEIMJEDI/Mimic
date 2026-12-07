@@ -20,6 +20,11 @@ namespace Conduit
 
         public bool IsLeagueRunning => league.IsConnected;
 
+        /**
+         * Whether a League client process was found, even if we are not connected to it (yet).
+         */
+        public bool IsLeagueDetected => league.IsDetected;
+
         public ConnectionManager(App app)
         {
             league = new LeagueConnection();

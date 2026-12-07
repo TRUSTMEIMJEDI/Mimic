@@ -15,7 +15,7 @@ namespace Conduit
     /// </summary>
     public partial class AboutWindow : Window
     {
-        private const string SOURCE_URL = "https://github.com/TRUSTMEIMJEDI/Mimic";
+        internal const string SOURCE_URL = "https://github.com/TRUSTMEIMJEDI/Mimic";
 
         private static readonly Brush ACTIVE = Frozen(Color.FromRgb(0x0A, 0xC8, 0xB9));
         private static readonly Brush INACTIVE = Frozen(Color.FromRgb(0x5B, 0x5A, 0x56));
@@ -49,7 +49,7 @@ namespace Conduit
                 ErrorPanel.Visibility = Visibility.Visible;
                 ErrorText.Text = "Mimic could not start its web server on this PC. Make sure this PC is connected to your Wi-Fi or network "
                     + "and that port " + WebServer.PORT + " is not used by another program, then restart Mimic. Details are in "
-                    + Path.Combine(Persistence.DATA_DIRECTORY, "global.txt") + ".";
+                    + DebugLogger.FilePath + ". The Debug window shows more.";
                 return;
             }
 
@@ -79,6 +79,14 @@ namespace Conduit
         {
             // Raised on background threads.
             Dispatcher.BeginInvoke(new Action(RenderStatus));
+        }
+
+        /**
+         * Opens the Debug window (status details, connected phones and the log).
+         */
+        private void OpenDebug(object sender, RoutedEventArgs args)
+        {
+            ((App) Application.Current).ShowDebugWindow();
         }
 
         /**

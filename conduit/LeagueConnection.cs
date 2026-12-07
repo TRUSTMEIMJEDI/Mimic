@@ -34,6 +34,7 @@ namespace Conduit
         private volatile string port;
         private volatile AuthenticationHeaderValue authorization;
         private volatile bool connected;
+        private volatile bool detected;
         private int connectLoopRunning;
 
         public event Action OnConnected;
@@ -44,6 +45,11 @@ namespace Conduit
          * Returns if this connection is currently connected.
          */
         public bool IsConnected => connected;
+
+        /**
+         * Whether a League client process was found, even if we could not connect to it (yet).
+         */
+        public bool IsDetected => connected || detected;
 
         /**
          * Creates a new LeagueConnection instance. This will immediately start trying
@@ -79,6 +85,7 @@ namespace Conduit
                     while (!connected)
                     {
                         var result = await TryConnect();
+                        detected = result != ConnectResult.NotRunning;
                         if (result == ConnectResult.Connected) break;
 
                         if (result == ConnectResult.NotRunning)
