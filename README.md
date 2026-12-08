@@ -20,7 +20,7 @@ The original Mimic connected your phone to your PC through Mimic's servers on th
 
 ## Download
 
-Download `Conduit.exe` from the [latest release](https://github.com/TRUSTMEIMJEDI/Mimic/releases/latest) (currently [3.1.0](https://github.com/TRUSTMEIMJEDI/Mimic/releases/tag/v3.1.0)). It is a single file for 64-bit Windows 10/11 and needs no install.
+Download `Conduit.exe` from the [latest release](https://github.com/TRUSTMEIMJEDI/Mimic/releases/latest) (currently [3.2.0](https://github.com/TRUSTMEIMJEDI/Mimic/releases/tag/v3.2.0)). It is a single file for 64-bit Windows 10/11 and needs no install.
 
 ## Getting started
 
